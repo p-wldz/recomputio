@@ -9,6 +9,8 @@ A TypeScript-first, persistent incremental execution engine for long-lived deriv
 ## Contents
 
 - [Quick start](#quick-start)
+- [When to use Recomputio](#when-to-use-recomputio)
+- [How a pipeline works](#how-a-pipeline-works)
 - [Inputs and tasks](#inputs-and-tasks)
 - [Final output](#final-output)
 - [Incremental execution](#incremental-execution)
@@ -36,6 +38,33 @@ console.log(await hello.run()); // Hello, world!
 ```
 
 No container, storage configuration, SDK, or extra output interfaces are required. A standalone pipeline initializes its own in-memory runtime on first execution. The same definition can also be bound to a container without changing its code.
+
+## When to use Recomputio
+
+Use Recomputio when a result is derived through several named computations and repeating all of them would be wasteful. It is especially useful when one or more tasks call an expensive AI model, query a slow service, or produce results that must be inspected later.
+
+- **AI content pipelines:** generate an article, translate it, extract tags, and create a summary. If an editor regenerates only the Polish translation, the original article and other translations stay reusable.
+- **Document enrichment:** extract text, classify it, create embeddings, and produce metadata. Changing a document reruns only the affected branch, while unchanged documents keep their prior work.
+- **Reports and derived data:** load source records, calculate metrics, render a report, and persist the execution history. A change to one input recalculates the dependent results instead of rebuilding every report.
+- **Human-in-the-loop workflows:** keep a stable flow key for a draft, inspect the plan, then selectively regenerate the task that needs a new result.
+
+It is a good fit when you can name dependencies explicitly. A single unrelated function call does not need a pipeline.
+
+## How a pipeline works
+
+A pipeline is a reusable graph. A flow is one durable instance of that graph, usually identified by a business key such as a document ID or draft ID.
+
+```text
+sources ──> article (AI) ──> Polish translation ──> Polish tags (AI)
+                         └─> German translation ──> German tags (AI)
+```
+
+- `input()` declares a value supplied by the caller, such as source documents or a chosen language.
+- `.task()` declares a named unit of work. Its result is fingerprinted, persisted, and reused while its declared dependency values are unchanged.
+- `dependencies` describe exactly which earlier inputs or task results matter. A selector can depend on one field, so unrelated changes do not trigger downstream work.
+- `.output()` maps fresh task results to the value returned by `run()`. It is a synchronous projection, not another persisted task.
+
+A task is the unit to use for expensive or independently rerunnable work. Inside a task, `ctx.step()` only reports progress for a nested operation. It does not create a separate cache entry, execution record, or recovery checkpoint.
 
 ## Inputs and tasks
 
@@ -115,6 +144,8 @@ await flow.regenerate('tags'); // Force only this task.
 The key is scoped to a pipeline ID within its storage. `run()` supplies a complete new set of inputs (omitted defaulted inputs reset to their defaults). `flow.setInputs()` supplies a partial update and does not automatically execute. Call `refresh()` to update outdated tasks. Fingerprints use canonical resolved dependency values and explicit task versions. A changed parent execution does not invalidate a child when its selected values are identical.
 
 `regenerate(task, { cascade: true })` forces the root and visits descendants incrementally; it does not force every descendant. Partial regeneration rejects missing/stale ancestors. `get()` reads the last saved value, which may be stale. `getFresh()`, `requireResults()` and `getOutput()` check current dependencies. Freshness is conservative until upstream tasks have settled. `plan()` is a read-only plan with conditional downstream work, not a guaranteed call count.
+
+For the AI graph above, regenerating `Polish translation` reruns that translation and then checks `Polish tags`. It does not regenerate the article, German translation, or German tags. If the new translation has the same selected content as before, Recomputio reuses the existing tags instead of paying for another tag-generation call.
 
 ## Persistence and history
 
