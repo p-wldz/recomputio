@@ -26,6 +26,8 @@ export async function verify() {
   const flow = await container.pipelines.news.create({ sources: [] });
   const tags: string[] | undefined = await flow.get('tags');
   const output: typeof value = await flow.getOutput();
+  const plan = await flow.plan({ inputs: { sources: ['next'] } });
+  const status: 'current' | 'missing' | 'stale' | 'conditional' = plan[0]!.status;
   // @ts-expect-error Required input.
   await news.run();
   // @ts-expect-error Wrong input.
@@ -34,9 +36,11 @@ export async function verify() {
   definePipeline('bad').task('x', { dependencies: ['missing'], execute: () => 1 });
   // @ts-expect-error Unknown result key.
   await flow.get('keywords');
+  // @ts-expect-error Wrong hypothetical input type.
+  await flow.plan({ inputs: { sources: 'next' } });
   // @ts-expect-error Async output mappers are unsupported.
   definePipeline('bad').output(async () => 1);
-  return { value, text, tags, output };
+  return { value, text, tags, output, status };
 }
 
 export async function verifyRegistry(id: string) {

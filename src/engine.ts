@@ -18,7 +18,18 @@ type Input<P extends AnyPipeline> = Values<P['inputs']>;
 type Output<P extends AnyPipeline> = Values<P['outputs']>;
 type Key<P extends AnyPipeline> = Extract<keyof Output<P>, string>;
 type TypedExecution<T> = Omit<ExecutionRecord, 'output'> & { output: T };
-type PlanStatus = 'current' | 'missing' | 'stale' | 'conditional';
+export type PlanStatus = 'current' | 'missing' | 'stale' | 'conditional';
+export interface PlanItem {
+  taskKey: string;
+  name: string;
+  status: PlanStatus;
+  reason: string;
+  waitingFor: string[];
+}
+export interface PlanOptions<P extends AnyPipeline = AnyPipeline> {
+  /** Hypothetical input patch used only for this plan. */
+  inputs?: Partial<Input<P>>;
+}
 export type StatusObserver = (run: RunRecord) => void;
 
 // Internal hook for a runtime that has already admitted the complete run operation.
@@ -63,7 +74,7 @@ function resolveTask(record: FlowRecord, task: TaskDefinition) {
   return { values, lineage, hash: fingerprint({ version: task.version, values }) };
 }
 
-function planRecord(definition: AnyPipeline, record: FlowRecord) {
+function planRecord(definition: AnyPipeline, record: FlowRecord): PlanItem[] {
   const states = new Map<string, PlanStatus>();
 
   return definition.tasks.map((task) => {
@@ -92,6 +103,31 @@ function planRecord(definition: AnyPipeline, record: FlowRecord) {
     states.set(task.key, status);
     return { taskKey: task.key, name: task.name, status, reason, waitingFor };
   });
+}
+
+function plannedRecord<P extends AnyPipeline>(
+  definition: P,
+  record: FlowRecord,
+  inputs: Partial<Input<P>> | undefined,
+) {
+  if (!inputs) {
+    return record;
+  }
+
+  const planned = structuredClone(record);
+
+  for (const [key, value] of Object.entries(inputs)) {
+    const ref = Object.hasOwn(definition.inputs, key) ? definition.inputs[key] : undefined;
+
+    if (!ref) {
+      throw new Error(`Unknown input: ${key}`);
+    }
+
+    fingerprint(value);
+    planned.inputs[ref.key] = structuredClone(value);
+  }
+
+  return planned;
 }
 
 export class Flow<P extends AnyPipeline> {
@@ -215,9 +251,10 @@ export class Flow<P extends AnyPipeline> {
     return Object.fromEntries(entries) as Output<P>;
   }
 
-  /** Read-only plan. A changed ancestor makes downstream execution conditional. */
-  async plan() {
-    return planRecord(this.definition, await this.record());
+  /** Read-only plan. Hypothetical inputs never update the saved flow. */
+  async plan(options: PlanOptions<P> = {}) {
+    const record = await this.record();
+    return planRecord(this.definition, plannedRecord(this.definition, record, options.inputs));
   }
 
   async setInputs(inputs: Partial<Input<P>>) {

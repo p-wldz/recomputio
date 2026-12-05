@@ -27,7 +27,7 @@ See `docs/specification.md` for detailed contracts, edge cases, scenarios and ex
 | CORE-01 | Inferred public types and typed registry                       | Implemented baseline; extend tests            | None            |
 | CORE-02 | Graph validation and stable identity                           | Implemented baseline; hardening remains       | CORE-01         |
 | CORE-03 | Incremental execution and strict freshness                     | Implemented baseline; policy coverage remains | CORE-02         |
-| CORE-04 | Complete planning and regeneration policies                    | Partial                                       | CORE-03         |
+| CORE-04 | Complete planning and regeneration policies                    | Partial: hypothetical input planning          | CORE-03         |
 | DATA-01 | Versioned persistent record format and validation              | Planned                                       | CORE-02         |
 | DATA-02 | History, lineage, overrides and restoration                    | Partial                                       | DATA-01         |
 | DATA-03 | Durable storage contract and indexed lookups                   | Planned                                       | DATA-01         |
@@ -74,7 +74,7 @@ Use canonical dependency values and task versions in fingerprints. Refresh uncha
 
 ### CORE-04: planning and explicit policies
 
-Extend `flow.plan()` to accept proposed inputs and regeneration targets without mutation or AI calls. Distinguish definitely executable, conditional, reusable, blocked and out-of-scope nodes; show reasons and affected branches. Separate forced root execution from forced descendants, and allow explicit `only`, `from` and target-output selections. Reject contradictory options. Provide minimum/maximum request estimates only when justified; an unchanged upstream result may stop propagation. Test plan accuracy, side-effect freedom and missing upstream state.
+`flow.plan({ inputs })` now accepts a partial hypothetical input patch without mutation or task calls. Remaining work: regeneration targets, definitely executable/reusable/blocked/out-of-scope states, reasons for affected branches, explicit `only`/`from`/target-output selection, contradictory-option rejection, and justified request estimates. An unchanged upstream result may still stop propagation. Keep testing plan accuracy, side-effect freedom and missing upstream state.
 
 ### DATA-01: persisted format and runtime safety
 

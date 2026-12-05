@@ -32,6 +32,20 @@ test('standalone, defaults, custom output, business key and field cutoff', async
   await assert.rejects(pipeline.run({ text: 'ok', unknown: 1 }), /Unknown input/);
 });
 
+test('planning hypothetical inputs does not persist or execute work', async () => {
+  const pipeline = definition();
+  const first = await pipeline.runDetailed({ text: 'before' }, { key: 'plan' });
+  const flow = await pipeline.load(first.flowId);
+
+  const plan = await flow.plan({ inputs: { text: 'after' } });
+
+  assert.equal(plan.find((task) => task.taskKey === 'article').status, 'stale');
+  assert.equal(plan.find((task) => task.taskKey === 'tags').status, 'conditional');
+  assert.deepEqual(await flow.getOutput(), { title: 'Title', tags: ['before'] });
+  assert.equal((await flow.getStatus()).id, first.runId);
+  await assert.rejects(flow.plan({ inputs: { unknown: 'value' } }), /Unknown input/);
+});
+
 test('container lifecycle, isolated standalone runtime and registry lookup', async () => {
   const pipeline = definition();
   const a = createContainer({ pipelines: { pipeline } });

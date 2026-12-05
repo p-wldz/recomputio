@@ -144,7 +144,7 @@ await flow.regenerate('tags'); // Force only this task.
 
 The key is scoped to a pipeline ID within its storage. `run()` supplies a complete new set of inputs (omitted defaulted inputs reset to their defaults). `flow.setInputs()` supplies a partial update and does not automatically execute. Call `refresh()` to update outdated tasks. Fingerprints use canonical resolved dependency values and explicit task versions. A changed parent execution does not invalidate a child when its selected values are identical.
 
-`regenerate(task, { cascade: true })` forces the root and visits descendants incrementally; it does not force every descendant. Partial regeneration rejects missing/stale ancestors. `get()` reads the last saved value, which may be stale. `getFresh()`, `requireResults()` and `getOutput()` check current dependencies. Freshness is conservative until upstream tasks have settled. `plan()` is a read-only plan with conditional downstream work, not a guaranteed call count.
+`regenerate(task, { cascade: true })` forces the root and visits descendants incrementally; it does not force every descendant. Partial regeneration rejects missing/stale ancestors. `get()` reads the last saved value, which may be stale. `getFresh()`, `requireResults()` and `getOutput()` check current dependencies. Freshness is conservative until upstream tasks have settled. `plan()` is a read-only plan with conditional downstream work, not a guaranteed call count. Pass `plan({ inputs: { sources: nextSources } })` to preview a partial input patch without saving it or calling a task.
 
 For the AI graph above, regenerating `Polish translation` reruns that translation and then checks `Polish tags`. It does not regenerate the article, German translation, or German tags. If the new translation has the same selected content as before, Recomputio reuses the existing tags instead of paying for another tag-generation call.
 
@@ -316,22 +316,22 @@ This table documents the implemented fluent API. Proposed APIs appear only in th
 
 ### Flow
 
-| Method                            | Description                                         |
-| --------------------------------- | --------------------------------------------------- |
-| `id`, `pipelineId`                | Stable persisted identifiers.                       |
-| `setInputs(partialInputs)`        | Persist partial input updates without executing.    |
-| `plan()`                          | Read-only freshness plan with reasons.              |
-| `refresh(options?)`               | Execute outdated/missing tasks; returns run record. |
-| `regenerate(task, options?)`      | Force one task; optional incremental cascade.       |
-| `get(task)`                       | Last saved typed result or `undefined`.             |
-| `getFresh(task)`                  | Checked current result or `undefined`.              |
-| `getResults()`                    | Partial last-known result map.                      |
-| `requireResults()`                | Complete fresh task map or error.                   |
-| `getOutput()`                     | Complete fresh mapped result or error.              |
-| `getHistory(task)`                | Typed immutable execution history snapshots.        |
-| `requireExecution(task)`          | Current saved execution or error (may be stale).    |
-| `getExecution(task, executionId)` | Historical execution or `undefined`.                |
-| `getStatus(runId?)`               | Latest or specified persisted run record.           |
+| Method                            | Description                                                |
+| --------------------------------- | ---------------------------------------------------------- |
+| `id`, `pipelineId`                | Stable persisted identifiers.                              |
+| `setInputs(partialInputs)`        | Persist partial input updates without executing.           |
+| `plan({ inputs? })`               | Read-only freshness plan for saved or hypothetical inputs. |
+| `refresh(options?)`               | Execute outdated/missing tasks; returns run record.        |
+| `regenerate(task, options?)`      | Force one task; optional incremental cascade.              |
+| `get(task)`                       | Last saved typed result or `undefined`.                    |
+| `getFresh(task)`                  | Checked current result or `undefined`.                     |
+| `getResults()`                    | Partial last-known result map.                             |
+| `requireResults()`                | Complete fresh task map or error.                          |
+| `getOutput()`                     | Complete fresh mapped result or error.                     |
+| `getHistory(task)`                | Typed immutable execution history snapshots.               |
+| `requireExecution(task)`          | Current saved execution or error (may be stale).           |
+| `getExecution(task, executionId)` | Historical execution or `undefined`.                       |
+| `getStatus(runId?)`               | Latest or specified persisted run record.                  |
 
 `refresh` options: `onStatus`. `regenerate` options: `cascade`, `onStatus`.
 

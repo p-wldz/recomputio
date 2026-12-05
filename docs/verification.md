@@ -4,6 +4,8 @@
 
 Environment: Node.js 22.16.0, TypeScript 5.8.3, Linux. The compiler and Node type declarations were preinstalled.
 
+Current workspace verification after CORE-04 hypothetical input planning: `npm.cmd run test:all`, `npm.cmd run format`, and `npm.cmd run check` passed on Windows. This includes 11 runtime tests, compile-time positive/negative tests, the deterministic playground, and all 12 recipes. `npm.cmd pack --dry-run` completed `prepack` and the TypeScript build, but could not finish because the restricted environment denied Husky access to `.git/config` and npm access to the user cache.
+
 | Check                                    | Result                                                                                                                                 |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run test:all`                       | Passed: positive/negative TypeScript tests, 10 runtime tests, news playground, 11 standalone recipes                                   |
