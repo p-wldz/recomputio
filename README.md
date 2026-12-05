@@ -18,7 +18,7 @@ A TypeScript-first, persistent incremental execution engine for long-lived deriv
 - [API reference](#api-reference)
 - [Examples and simulation](#examples-and-simulation)
 - [Development and release](#development-and-release)
-- [Limitations](#limitations)
+- [Current scope](#current-scope)
 
 ## Quick start
 
@@ -182,11 +182,14 @@ try {
 Or attach a per-run status callback:
 
 ```ts
-await article.run({ sources: ['A'] }, {
-  onStatus: (run) => {
-    console.log(run.tasks.filter((task) => task.status === 'running'));
+await article.run(
+  { sources: ['A'] },
+  {
+    onStatus: (run) => {
+      console.log(run.tasks.filter((task) => task.status === 'running'));
+    },
   },
-});
+);
 ```
 
 Use `container.onStatus(({ pipelineId, run }) => ...)` for all registered pipelines. Local observers receive detached snapshots after successful persistence commits. Observer failures do not fail task execution. Unsubscribe when finished. Asynchronous observers are not awaited or ordered; use a durable event adapter (planned) for reliable delivery. Logging is opt-in and does not print raw inputs or outputs by default.
@@ -214,71 +217,71 @@ This table documents the implemented fluent API. Proposed APIs appear only in th
 
 ### Definition
 
-| Method | Description |
-| --- | --- |
+| Method                         | Description                                                        |
+| ------------------------------ | ------------------------------------------------------------------ |
 | `definePipeline(id, options?)` | Start a typed definition. Options: `inputs`, standalone `storage`. |
-| `input<T>()` | Required input with no default. |
-| `input(defaultValue)` | Optional input with inferred type and default. |
-| `.task(key, config)` | Append a task; `dependencies`, `execute`, `name?`, `version?`. |
-| `.output(mapper)` | Define a synchronous final result projection. |
-| `.build()` | Finalize a runnable definition. |
+| `input<T>()`                   | Required input with no default.                                    |
+| `input(defaultValue)`          | Optional input with inferred type and default.                     |
+| `.task(key, config)`           | Append a task; `dependencies`, `execute`, `name?`, `version?`.     |
+| `.output(mapper)`              | Define a synchronous final result projection.                      |
+| `.build()`                     | Finalize a runnable definition.                                    |
 
 ### Runnable pipeline / container-bound pipeline
 
-| Method | Description |
-| --- | --- |
-| `run(inputs?, options?)` | Execute and return inferred final output. |
-| `runDetailed(inputs?, options?)` | Return `{ results, flowId, runId, stats }`. |
-| `create(inputs?, options?)` | Create flow without executing; rejects an existing business key. |
-| `load(flowId)` | Load current flow by ID. |
-| `loadByKey(key)` | Load business-keyed flow. |
-| `loadByExecution(executionId)` | Load owning flow of any saved task execution. |
-| `loadByRun(runId)` | Load owning flow of a run. |
-| `onStatus(callback)` | Subscribe locally; returns unsubscribe. |
+| Method                                   | Description                                                             |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `run(inputs?, options?)`                 | Execute and return inferred final output.                               |
+| `runDetailed(inputs?, options?)`         | Return `{ results, flowId, runId, stats }`.                             |
+| `create(inputs?, options?)`              | Create flow without executing; rejects an existing business key.        |
+| `load(flowId)`                           | Load current flow by ID.                                                |
+| `loadByKey(key)`                         | Load business-keyed flow.                                               |
+| `loadByExecution(executionId)`           | Load owning flow of any saved task execution.                           |
+| `loadByRun(runId)`                       | Load owning flow of a run.                                              |
+| `onStatus(callback)`                     | Subscribe locally; returns unsubscribe.                                 |
 | `start()`, `stop(options?)`, `dispose()` | Standalone lifecycle only; use container lifecycle for bound pipelines. |
 
 `inputs` is required in TypeScript if any input is required. `run` options: `key?: string`, `onStatus?: (run: RunRecord) => void`. `create` accepts the same options shape but does not emit task status.
 
 ### Flow
 
-| Method | Description |
-| --- | --- |
-| `id`, `pipelineId` | Stable persisted identifiers. |
-| `setInputs(partialInputs)` | Persist partial input updates without executing. |
-| `plan()` | Read-only freshness plan with reasons. |
-| `refresh(options?)` | Execute outdated/missing tasks; returns run record. |
-| `regenerate(task, options?)` | Force one task; optional incremental cascade. |
-| `get(task)` | Last saved typed result or `undefined`. |
-| `getFresh(task)` | Checked current result or `undefined`. |
-| `getResults()` | Partial last-known result map. |
-| `requireResults()` | Complete fresh task map or error. |
-| `getOutput()` | Complete fresh mapped result or error. |
-| `getHistory(task)` | Typed immutable execution history snapshots. |
-| `requireExecution(task)` | Current saved execution or error (may be stale). |
-| `getExecution(task, executionId)` | Historical execution or `undefined`. |
-| `getStatus(runId?)` | Latest or specified persisted run record. |
+| Method                            | Description                                         |
+| --------------------------------- | --------------------------------------------------- |
+| `id`, `pipelineId`                | Stable persisted identifiers.                       |
+| `setInputs(partialInputs)`        | Persist partial input updates without executing.    |
+| `plan()`                          | Read-only freshness plan with reasons.              |
+| `refresh(options?)`               | Execute outdated/missing tasks; returns run record. |
+| `regenerate(task, options?)`      | Force one task; optional incremental cascade.       |
+| `get(task)`                       | Last saved typed result or `undefined`.             |
+| `getFresh(task)`                  | Checked current result or `undefined`.              |
+| `getResults()`                    | Partial last-known result map.                      |
+| `requireResults()`                | Complete fresh task map or error.                   |
+| `getOutput()`                     | Complete fresh mapped result or error.              |
+| `getHistory(task)`                | Typed immutable execution history snapshots.        |
+| `requireExecution(task)`          | Current saved execution or error (may be stale).    |
+| `getExecution(task, executionId)` | Historical execution or `undefined`.                |
+| `getStatus(runId?)`               | Latest or specified persisted run record.           |
 
 `refresh` options: `onStatus`. `regenerate` options: `cascade`, `onStatus`.
 
 ### Container and context
 
-| Method / property | Description |
-| --- | --- |
-| `createContainer({ pipelines, storage?, autoStart? })` | Bind independent managed runtime. |
-| `container.pipelines.<key>` | Inferred typed pipeline binding. |
-| `container.loadFlow(id)` | Resolve registered flow; narrow by `pipelineId`. |
-| `container.loadByExecution(id)`, `.loadByRun(id)` | Resolve owning registered flow. |
-| `container.status` | `idle`, `running`, `paused`, `stopping`, `stopped`, `disposed`. |
-| `container.start()`, `.pause()`, `.resume()` | Admission lifecycle. |
-| `container.stop(options?)`, `.dispose()` | Graceful/cooperative cancellation and shutdown. |
-| `container.onStatus(callback)` | Observe all local pipelines. |
-| `container.getActiveRuns()` | Persisted running records for registered pipelines. |
-| `ctx.flowId`, `ctx.runId`, `ctx.executionId` | Execution context identifiers. |
-| `ctx.signal` | Cooperative cancellation signal. |
-| `ctx.setActivity(message)` | Persist current human-readable activity. Await it. |
-| `ctx.step(name, fn)` | Set activity and execute a typed sync/async callback. |
-| `memoryStorage()`, `jsonStorage(directory)` | Built-in adapters. |
-| `consoleLogger(write?)` | Status observer that prints transitions only. |
+| Method / property                                      | Description                                                     |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| `createContainer({ pipelines, storage?, autoStart? })` | Bind independent managed runtime.                               |
+| `container.pipelines.<key>`                            | Inferred typed pipeline binding.                                |
+| `container.loadFlow(id)`                               | Resolve registered flow; narrow by `pipelineId`.                |
+| `container.loadByExecution(id)`, `.loadByRun(id)`      | Resolve owning registered flow.                                 |
+| `container.status`                                     | `idle`, `running`, `paused`, `stopping`, `stopped`, `disposed`. |
+| `container.start()`, `.pause()`, `.resume()`           | Admission lifecycle.                                            |
+| `container.stop(options?)`, `.dispose()`               | Graceful/cooperative cancellation and shutdown.                 |
+| `container.onStatus(callback)`                         | Observe all local pipelines.                                    |
+| `container.getActiveRuns()`                            | Persisted running records for registered pipelines.             |
+| `ctx.flowId`, `ctx.runId`, `ctx.executionId`           | Execution context identifiers.                                  |
+| `ctx.signal`                                           | Cooperative cancellation signal.                                |
+| `ctx.setActivity(message)`                             | Persist current human-readable activity. Await it.              |
+| `ctx.step(name, fn)`                                   | Set activity and execute a typed sync/async callback.           |
+| `memoryStorage()`, `jsonStorage(directory)`            | Built-in adapters.                                              |
+| `consoleLogger(write?)`                                | Status observer that prints transitions only.                   |
 
 The previous prototype's `createPipeline`/`createEngine` reference API remains exported for compatibility with old fixtures. New examples and features use `definePipeline` and optional `createContainer`. See the roadmap for a migration/deprecation policy before the first stable release.
 
