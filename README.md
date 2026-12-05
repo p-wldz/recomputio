@@ -1,0 +1,328 @@
+# Recomputio
+
+**Define once. Persist everything. Recompute only what changed.**
+
+A TypeScript-first, persistent incremental execution engine for long-lived derived data. Define asynchronous or synchronous tasks, compose their dependencies, and let Recomputio reuse unchanged results. It works with AI providers, data processing, reporting, translations, and ordinary JavaScript functions.
+
+> Development preview (0.2.0). Local execution only. The package has not been published yet. See [ROADMAP.md](ROADMAP.md) for production-readiness work and [verification](docs/verification.md) for actual test results.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Inputs and tasks](#inputs-and-tasks)
+- [Final output](#final-output)
+- [Incremental execution](#incremental-execution)
+- [Persistence and history](#persistence-and-history)
+- [Containers and lifecycle](#containers-and-lifecycle)
+- [Live status and logging](#live-status-and-logging)
+- [API reference](#api-reference)
+- [Examples and simulation](#examples-and-simulation)
+- [Development and release](#development-and-release)
+- [Limitations](#limitations)
+
+## Quick start
+
+Node.js 22.16+ and TypeScript are recommended. Once the package is published, install with `npm install recomputio`. Until then, clone/download this repository and build it locally. `npm pack` creates a tarball that can be installed in another project.
+
+```ts
+import { definePipeline } from 'recomputio';
+
+const hello = definePipeline('hello')
+  .task('message', { execute: () => 'Hello, world!' })
+  .output(({ message }) => message)
+  .build();
+
+console.log(await hello.run()); // Hello, world!
+```
+
+No container, storage configuration, SDK, or extra output interfaces are required. A standalone pipeline initializes its own in-memory runtime on first execution. The same definition can also be bound to a container without changing its code.
+
+## Inputs and tasks
+
+```ts
+import { definePipeline, input } from 'recomputio';
+
+const article = definePipeline('article', {
+  inputs: {
+    sources: input<string[]>(),
+    language: input('en'),
+  },
+})
+  .task('article', {
+    dependencies: ['sources', 'language'],
+    execute: ({ sources, language }) => ({
+      title: `Article (${language})`,
+      content: sources.join(' '),
+    }),
+  })
+  .task('tags', {
+    dependencies: (refs) => ({
+      content: refs.article.select((article) => article.content),
+    }),
+    execute: ({ content }) => content.split(' '),
+  })
+  .build();
+
+const result = await article.run({ sources: ['New findings'] });
+console.log(result.article.title, result.tags);
+```
+
+`input<T>()` declares a required input. `input(defaultValue)` declares an optional input with a real default and infers its type. No dummy arrays or placeholder strings are needed. Inputless pipelines support `run()` with no arguments. For keyed inputless pipelines use `run(undefined, { key: 'report-1' })`.
+
+Task dependencies can be omitted for root tasks, expressed as a list of previously registered keys, or supplied as a callback returning aliased typed references. A selector tracks the projected value, not the whole parent result. Dependencies are declared explicitly; arbitrary closure variables are not tracked. Tasks support both synchronous and asynchronous `execute` functions, with `Awaited` return-type inference. A task key must be unique and cannot collide with an input key. Add a `version` when the behavior or semantics of a task changes.
+
+Builder calls return a new definition, so a partial builder can be reused for different graphs. Only earlier nodes can be referenced, preventing forward dependencies and cycles. The runtime also rejects unknown keys and references from unrelated definitions.
+
+## Final output
+
+By default, `run()` returns an object containing every task result. Use `.output()` to map those results into the public result shape:
+
+```ts
+const pipeline = definePipeline('example', { inputs: { text: input<string>() } })
+  .task('clean', {
+    dependencies: ['text'],
+    execute: ({ text }) => text.trim(),
+  })
+  .task('uppercase', {
+    dependencies: ['clean'],
+    execute: ({ clean }) => clean.toUpperCase(),
+  })
+  .output(({ uppercase }) => ({ message: uppercase, length: uppercase.length }))
+  .build();
+
+const result = await pipeline.run({ text: ' Hello world ' });
+// Inferred: { message: string; length: number }
+```
+
+The mapper is synchronous and should be pure. It may return a JSON-compatible primitive, array, or object. It is not a task: it has no execution ID, retry, dependency fingerprint, or separate persisted result. It runs on every final output read; changing only the mapping does not regenerate the task results. Put costly or asynchronous work in a task instead. `flow.getOutput()` checks freshness before mapping. If the mapper throws, the call rejects, but previously successful task executions and the completed execution run remain saved.
+
+Internal task results, execution history and selective regeneration remain accessible even when the output excludes those fields.
+
+## Incremental execution
+
+Without a business key, each call to `run` creates a fresh flow. Supply a stable business key to reuse a flow and update its inputs:
+
+```ts
+await article.run({ sources: ['A'] }, { key: 'news-123' });
+await article.run({ sources: ['A'] }, { key: 'news-123' }); // Zero task calls.
+await article.run({ sources: ['A', 'B'] }, { key: 'news-123' });
+
+const flow = await article.loadByKey('news-123');
+console.table(await flow.plan());
+await flow.regenerate('tags'); // Force only this task.
+```
+
+The key is scoped to a pipeline ID within its storage. `run()` supplies a complete new set of inputs (omitted defaulted inputs reset to their defaults). `flow.setInputs()` supplies a partial update and does not automatically execute. Call `refresh()` to update outdated tasks. Fingerprints use canonical resolved dependency values and explicit task versions. A changed parent execution does not invalidate a child when its selected values are identical.
+
+`regenerate(task, { cascade: true })` forces the root and visits descendants incrementally; it does not force every descendant. Partial regeneration rejects missing/stale ancestors. `get()` reads the last saved value, which may be stale. `getFresh()`, `requireResults()` and `getOutput()` check current dependencies. Freshness is conservative until upstream tasks have settled. `plan()` is a read-only plan with conditional downstream work, not a guaranteed call count.
+
+## Persistence and history
+
+```ts
+import { definePipeline, input, jsonStorage } from 'recomputio';
+
+const text = definePipeline('text', {
+  storage: jsonStorage('./.recomputio/text'),
+  inputs: { value: input<string>() },
+})
+  .task('tags', {
+    dependencies: ['value'],
+    execute: ({ value }) => value.split(' '),
+  })
+  .build();
+
+const { flowId, runId, results, stats } = await text.runDetailed(
+  { value: 'Hello world' },
+  { key: 'document-1' },
+);
+const flow = await text.load(flowId);
+const generation = await flow.requireExecution('tags');
+const restored = await text.loadByExecution(generation.id);
+console.log(await restored.getOutput());
+console.log(await restored.getHistory('tags'));
+```
+
+`jsonStorage(directory)` automatically creates its directory. It is single-writer/single-process only; use one adapter instance per directory. `memoryStorage()` is isolated and volatile. The stored values must be plain JSON-compatible data, not dates, functions, maps, undefined, circular references, non-finite numbers or class instances. Serialize complex domain values explicitly. JSON storage loads the latest flow with all its history; it never serializes executable JavaScript. Re-register compatible pipeline definitions after restart. `loadByExecution(oldId)` resolves the owning flow even after regeneration; `getExecution(task, oldId)` reads the historical result itself. `runDetailed` returns the run ID, flow ID, mapped output and counts of executed/reused tasks.
+
+## Containers and lifecycle
+
+```ts
+import { createContainer, jsonStorage } from 'recomputio';
+
+const container = createContainer({
+  storage: jsonStorage('./.recomputio/worker'),
+  pipelines: { article, text },
+  autoStart: false,
+});
+
+container.start();
+await container.pipelines.article.run({ sources: ['A'] }, { key: 'news-123' });
+await container.stop({ strategy: 'graceful' });
+```
+
+A container shares storage and local status subscriptions across its registered pipelines, with independent lifecycle from other containers and standalone bindings. It does not mutate pipeline definitions. Container storage takes precedence over standalone storage; absent explicit storage, each container owns a new in-memory adapter.
+
+By default the runtime starts lazily on the first execution. With `autoStart: false`, work is rejected until `start()` is called, useful for external leader election. `pause()` rejects new execution requests while admitted runs finish; `resume()` admits work again. `stop()` rejects new execution and waits for admitted operations. `stop({ strategy: 'cancel' })` requests cancellation and waits for active work to settle; tasks receive `ctx.signal`. No new descendants run after cancellation. `start()` can restart a stopped runtime. `dispose()` cancels, waits and permanently disables execution, clearing local subscriptions. Storage is not deleted and external clients are not closed. Reads and flow creation remain possible while execution is stopped. A caller can still change saved inputs through a loaded flow; stopping is not an authorization boundary.
+
+Stopping cannot forcibly terminate arbitrary JavaScript or undo a provider call. Pass `ctx.signal` into SDKs that support abort. A task that ignores cancellation can delay shutdown. No timeout/force strategy, process-level termination, distributed leader election or fencing is currently implemented. For leader election, integrate your existing service and use `autoStart: false`. See `examples/recipes/11-leader-election.ts` for a local simulation.
+
+## Live status and logging
+
+```ts
+import { consoleLogger } from 'recomputio';
+
+const unsubscribe = article.onStatus(consoleLogger());
+try {
+  await article.run({ sources: ['A'] });
+} finally {
+  unsubscribe();
+}
+```
+
+Or attach a per-run status callback:
+
+```ts
+await article.run({ sources: ['A'] }, {
+  onStatus: (run) => {
+    console.log(run.tasks.filter((task) => task.status === 'running'));
+  },
+});
+```
+
+Use `container.onStatus(({ pipelineId, run }) => ...)` for all registered pipelines. Local observers receive detached snapshots after successful persistence commits. Observer failures do not fail task execution. Unsubscribe when finished. Asynchronous observers are not awaited or ordered; use a durable event adapter (planned) for reliable delivery. Logging is opt-in and does not print raw inputs or outputs by default.
+
+A task can report what it is doing, not just a percentage:
+
+```ts
+const report = definePipeline('report')
+  .task('data', {
+    name: 'Prepare report',
+    execute: async (_, ctx) => {
+      await ctx.setActivity('Reading records');
+      const records = await ctx.step('Calculate totals', () => [1, 2, 3]);
+      return records.length;
+    },
+  })
+  .build();
+```
+
+`getStatus(runId?)` returns persisted run/task states, including current activity, waiting dependencies, execution IDs, timestamps and errors. `container.getActiveRuns()` lists persisted running records for registered pipeline IDs (not a guarantee of live workers after crashes). Recomputio cannot infer the internals of opaque functions; use context activity methods to explain them. Independent tasks are currently executed sequentially. Async streaming and durable nonblocking run handles are planned.
+
+## API reference
+
+This table documents the implemented fluent API. Proposed APIs appear only in the roadmap. See [API contracts](docs/api.md) for edge cases, types and errors.
+
+### Definition
+
+| Method | Description |
+| --- | --- |
+| `definePipeline(id, options?)` | Start a typed definition. Options: `inputs`, standalone `storage`. |
+| `input<T>()` | Required input with no default. |
+| `input(defaultValue)` | Optional input with inferred type and default. |
+| `.task(key, config)` | Append a task; `dependencies`, `execute`, `name?`, `version?`. |
+| `.output(mapper)` | Define a synchronous final result projection. |
+| `.build()` | Finalize a runnable definition. |
+
+### Runnable pipeline / container-bound pipeline
+
+| Method | Description |
+| --- | --- |
+| `run(inputs?, options?)` | Execute and return inferred final output. |
+| `runDetailed(inputs?, options?)` | Return `{ results, flowId, runId, stats }`. |
+| `create(inputs?, options?)` | Create flow without executing; rejects an existing business key. |
+| `load(flowId)` | Load current flow by ID. |
+| `loadByKey(key)` | Load business-keyed flow. |
+| `loadByExecution(executionId)` | Load owning flow of any saved task execution. |
+| `loadByRun(runId)` | Load owning flow of a run. |
+| `onStatus(callback)` | Subscribe locally; returns unsubscribe. |
+| `start()`, `stop(options?)`, `dispose()` | Standalone lifecycle only; use container lifecycle for bound pipelines. |
+
+`inputs` is required in TypeScript if any input is required. `run` options: `key?: string`, `onStatus?: (run: RunRecord) => void`. `create` accepts the same options shape but does not emit task status.
+
+### Flow
+
+| Method | Description |
+| --- | --- |
+| `id`, `pipelineId` | Stable persisted identifiers. |
+| `setInputs(partialInputs)` | Persist partial input updates without executing. |
+| `plan()` | Read-only freshness plan with reasons. |
+| `refresh(options?)` | Execute outdated/missing tasks; returns run record. |
+| `regenerate(task, options?)` | Force one task; optional incremental cascade. |
+| `get(task)` | Last saved typed result or `undefined`. |
+| `getFresh(task)` | Checked current result or `undefined`. |
+| `getResults()` | Partial last-known result map. |
+| `requireResults()` | Complete fresh task map or error. |
+| `getOutput()` | Complete fresh mapped result or error. |
+| `getHistory(task)` | Typed immutable execution history snapshots. |
+| `requireExecution(task)` | Current saved execution or error (may be stale). |
+| `getExecution(task, executionId)` | Historical execution or `undefined`. |
+| `getStatus(runId?)` | Latest or specified persisted run record. |
+
+`refresh` options: `onStatus`. `regenerate` options: `cascade`, `onStatus`.
+
+### Container and context
+
+| Method / property | Description |
+| --- | --- |
+| `createContainer({ pipelines, storage?, autoStart? })` | Bind independent managed runtime. |
+| `container.pipelines.<key>` | Inferred typed pipeline binding. |
+| `container.loadFlow(id)` | Resolve registered flow; narrow by `pipelineId`. |
+| `container.loadByExecution(id)`, `.loadByRun(id)` | Resolve owning registered flow. |
+| `container.status` | `idle`, `running`, `paused`, `stopping`, `stopped`, `disposed`. |
+| `container.start()`, `.pause()`, `.resume()` | Admission lifecycle. |
+| `container.stop(options?)`, `.dispose()` | Graceful/cooperative cancellation and shutdown. |
+| `container.onStatus(callback)` | Observe all local pipelines. |
+| `container.getActiveRuns()` | Persisted running records for registered pipelines. |
+| `ctx.flowId`, `ctx.runId`, `ctx.executionId` | Execution context identifiers. |
+| `ctx.signal` | Cooperative cancellation signal. |
+| `ctx.setActivity(message)` | Persist current human-readable activity. Await it. |
+| `ctx.step(name, fn)` | Set activity and execute a typed sync/async callback. |
+| `memoryStorage()`, `jsonStorage(directory)` | Built-in adapters. |
+| `consoleLogger(write?)` | Status observer that prints transitions only. |
+
+The previous prototype's `createPipeline`/`createEngine` reference API remains exported for compatibility with old fixtures. New examples and features use `definePipeline` and optional `createContainer`. See the roadmap for a migration/deprecation policy before the first stable release.
+
+## Examples and simulation
+
+```bash
+npm install
+npm run example -- list
+npm run example -- hello-world
+npm run example -- incremental
+npm run example -- live-status
+npm run example -- all
+```
+
+All examples are commented in English and runnable without API keys or paid services. Each recipe teaches one feature. See [examples/README.md](examples/README.md) for a tour.
+
+Full multilingual news simulation (8 tasks, real incremental behavior, fake providers):
+
+```bash
+npm run example:news
+npm run example:verbose
+npm run example:persist -- --fast
+npm run example:resume -- --fast
+```
+
+The last two commands run in different processes. The first saves a historical tag execution ID to `.recomputio/playground-v2`; the second reloads it and verifies zero new simulated AI calls. The simulation also asserts 8 initial calls, 0 unchanged, 2 after a changed Polish translation, 1 for an identical forced translation, and 8 after source content changes. `--fast` removes artificial delays. `--verbose` prints waiting, running, cached and activity transitions.
+
+## Development and release
+
+```bash
+npm install
+npm run format
+npm run check
+npm run test:types
+npm run test:all
+npm pack --dry-run
+```
+
+The repository includes strict TypeScript, ESLint, Prettier, Changesets, CI for Windows/Linux, and a manually dispatched npm publishing workflow. Before publishing, confirm npm name availability, ownership, trusted publishing configuration, dependency versions and lockfile. The npm registry was unavailable during this bootstrap, so exact lint/format and registry checks remain outstanding. See [verification](docs/verification.md).
+
+Codex reads [AGENTS.md](AGENTS.md). Claude Code shares the same instructions through [CLAUDE.md](CLAUDE.md). The detailed [roadmap](ROADMAP.md), [specification](docs/specification.md), [architecture](docs/architecture.md) and [agent workflow](docs/agent-workflow.md) are the implementation contract for future work.
+
+## Limitations
+
+This is a local prototype, not a production orchestration platform. Tasks run sequentially; convenience runs in one binding are serialized. Business-key uniqueness is enforced within that binding, not atomically across multiple runtimes. JSON storage has no cross-process locking or crash recovery. A crashed run may remain marked running. Runtime input validation currently checks presence and JSON compatibility, not TypeScript shape; persisted outputs are trusted under the documented version contract. There are no database drivers, schema migrations, durable event delivery, retry scheduling, manual overrides, background triggers, cross-flow dependencies, or exactly-once guarantees yet. The library stores execution inputs and outputs, which may include sensitive data; apply your own access controls and retention policies. See [ROADMAP.md](ROADMAP.md) for specific acceptance criteria.
+
+MIT license.

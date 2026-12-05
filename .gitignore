@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.recomputio/
+.env
+*.db
+coverage/
+
+.example-build/

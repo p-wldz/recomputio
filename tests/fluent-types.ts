@@ -1,0 +1,45 @@
+import { createContainer, definePipeline, input } from '../src/index.js';
+
+const news = definePipeline('news', { inputs: { sources: input<string[]>(), language: input('en') } })
+  .task('article', {
+    dependencies: ['sources', 'language'],
+    execute: async ({ sources, language }) => ({ title: language, content: sources.join(' ') }),
+  })
+  .task('tags', {
+    dependencies: (refs) => ({ content: refs.article.select((article) => article.content) }),
+    execute: ({ content }) => content.split(' '),
+  })
+  .output(({ article, tags }) => ({ title: article.title, keywords: tags }))
+  .build();
+
+const hello = definePipeline('hello').task('message', { execute: () => 'hello' }).output(({ message }) => message).build();
+const container = createContainer({ pipelines: { news, hello } });
+
+export async function verify() {
+  const value: { title: string; keywords: string[]; } = await news.run({ sources: ['a'] });
+  const text: string = await container.pipelines.hello.run();
+  const flow = await container.pipelines.news.create({ sources: [] });
+  const tags: string[] | undefined = await flow.get('tags');
+  const output: typeof value = await flow.getOutput();
+  // @ts-expect-error Required input.
+  await news.run();
+  // @ts-expect-error Wrong input.
+  await news.run({ sources: 1 });
+  // @ts-expect-error Unknown dependency.
+  definePipeline('bad').task('x', { dependencies: ['missing'], execute: () => 1 });
+  // @ts-expect-error Unknown result key.
+  await flow.get('keywords');
+  // @ts-expect-error Async output mappers are unsupported.
+  definePipeline('bad').output(async () => 1);
+  return { text, tags, output };
+}
+
+export async function verifyRegistry(id: string) {
+  const flow = await container.loadByExecution(id);
+  if (flow.pipelineId === 'hello') {
+    const output: string = await flow.getOutput();
+    return output;
+  }
+  const output: { title: string; keywords: string[]; } = await flow.getOutput();
+  return output;
+}

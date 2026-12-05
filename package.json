@@ -1,0 +1,58 @@
+{
+  "name": "recomputio",
+  "version": "0.2.0",
+  "private": false,
+  "description": "Type-safe persistent incremental execution for TypeScript",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "docs/api.md",
+    "ROADMAP.md",
+    "docs/verification.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:types": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run format:check && npm run test:all",
+    "release": "npm run build && changeset publish",
+    "prepack": "npm run build",
+    "example:build": "tsc -p tsconfig.examples.json",
+    "example:news": "npm run example:build && node .example-build/examples/playground.js",
+    "example:verbose": "npm run example:news -- --verbose",
+    "example:persist": "npm run example:news -- --persist --verbose",
+    "example:resume": "npm run example:news -- --resume --verbose",
+    "test:playground": "npm run example:news -- --fast",
+    "test:all": "npm run test:types && npm test && npm run test:playground && npm run example:all",
+    "example": "npm run example:build && node scripts/examples.mjs",
+    "example:all": "npm run example -- all"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.7",
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.39.1",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.6.2",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}
