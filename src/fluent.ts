@@ -59,7 +59,7 @@ function validKey(key: string) {
 }
 
 /** A reusable, immutable definition with a lazily initialized standalone runtime. */
-export class Builder<P extends string, I extends Inputs, O extends Refs = {}> {
+export class Builder<P extends string, I extends Inputs, O extends Refs = Record<never, never>> {
   constructor(
     private readonly id: P,
     private readonly inputs: I,
@@ -167,7 +167,10 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = {}> {
 }
 
 /** Begin a typed pipeline. Inputs are optional for root-task-only definitions. */
-export function definePipeline<const P extends string, const I extends Inputs = {}>(
+export function definePipeline<
+  const P extends string,
+  const I extends Inputs = Record<never, never>,
+>(
   id: P, options: { inputs?: I; storage?: StorageAdapter; } = {},
 ): Builder<P, I> {
   validKey(id);

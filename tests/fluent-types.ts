@@ -31,7 +31,7 @@ export async function verify() {
   await flow.get('keywords');
   // @ts-expect-error Async output mappers are unsupported.
   definePipeline('bad').output(async () => 1);
-  return { text, tags, output };
+  return { value, text, tags, output };
 }
 
 export async function verifyRegistry(id: string) {

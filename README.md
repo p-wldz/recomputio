@@ -321,8 +321,8 @@ The repository includes strict TypeScript, ESLint, Prettier, Changesets, CI for 
 
 Codex reads [AGENTS.md](AGENTS.md). Claude Code shares the same instructions through [CLAUDE.md](CLAUDE.md). The detailed [roadmap](ROADMAP.md), [specification](docs/specification.md), [architecture](docs/architecture.md) and [agent workflow](docs/agent-workflow.md) are the implementation contract for future work.
 
-## Limitations
+## Current scope
 
-This is a local prototype, not a production orchestration platform. Tasks run sequentially; convenience runs in one binding are serialized. Business-key uniqueness is enforced within that binding, not atomically across multiple runtimes. JSON storage has no cross-process locking or crash recovery. A crashed run may remain marked running. Runtime input validation currently checks presence and JSON compatibility, not TypeScript shape; persisted outputs are trusted under the documented version contract. There are no database drivers, schema migrations, durable event delivery, retry scheduling, manual overrides, background triggers, cross-flow dependencies, or exactly-once guarantees yet. The library stores execution inputs and outputs, which may include sensitive data; apply your own access controls and retention policies. See [ROADMAP.md](ROADMAP.md) for specific acceptance criteria.
+Recomputio is designed for local, single-process workflows that benefit from typed definitions, persisted execution history, and incremental recomputation. Tasks run sequentially, and convenience runs in one binding are serialized. JSON storage is single-process, so use a database adapter when running multiple workers or when cross-process locking and crash recovery are required. Runtime validation checks presence and JSON compatibility, while persisted outputs follow the documented version contract. The library stores execution inputs and outputs, which may include sensitive data; apply appropriate access controls and retention policies. Planned capabilities, including database adapters, schema migrations, durable events, scheduling, and cross-flow dependencies, are tracked in [ROADMAP.md](ROADMAP.md).
 
 MIT license.
