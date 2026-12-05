@@ -7,7 +7,9 @@ export function consoleLogger(write: (message: string) => void = console.log) {
   return (run: RunRecord) => {
     for (const task of run.tasks) {
       const key = `${run.id}:${task.key}`;
-      const detail = task.activity ?? (task.waitingFor.length ? `Waiting for ${task.waitingFor.join(', ')}` : '');
+      const detail =
+        task.activity ??
+        (task.waitingFor.length ? `Waiting for ${task.waitingFor.join(', ')}` : '');
       const line = `${task.status.padEnd(10)} ${task.name}${detail ? ` | ${detail}` : ''}`;
 
       if (previous.get(key) !== line) {

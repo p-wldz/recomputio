@@ -37,14 +37,7 @@ export interface Pipeline<I extends Refs = Refs, O extends Refs = Refs, P extend
 }
 
 export type TaskStatus =
-  | 'waiting'
-  | 'running'
-  | 'completed'
-  | 'cached'
-  | 'failed'
-  | 'outside'
-  | 'blocked'
-  | 'cancelled';
+  'waiting' | 'running' | 'completed' | 'cached' | 'failed' | 'outside' | 'blocked' | 'cancelled';
 
 export interface TaskState {
   key: string;

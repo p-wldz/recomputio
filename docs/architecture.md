@@ -16,17 +16,17 @@ Fluent definition (typed, reusable)
 
 ## Modules
 
-| Module | Responsibility |
-| --- | --- |
-| `fluent.ts` | Input descriptors, immutable builder, result projection, standalone/bound API. |
-| `container.ts` | Typed registry, shared runtime, registry-level lookup and status. |
-| `runtime.ts` | Local execution admission, active operations, cancellation and status observers. |
-| `engine.ts` | Flow state, execution planning, dependency resolution, run commits and lineage. |
-| `pipeline.ts` | Legacy reference API retained for regression coverage. |
-| `types.ts` | Persisted data and task context contracts. |
-| `storage.ts` | Adapter interface, memory and single-writer JSON implementations. |
-| `fingerprint.ts` | Canonical JSON and deterministic dependency hashes. |
-| `logger.ts` | Optional transition-only console observer. |
+| Module           | Responsibility                                                                   |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `fluent.ts`      | Input descriptors, immutable builder, result projection, standalone/bound API.   |
+| `container.ts`   | Typed registry, shared runtime, registry-level lookup and status.                |
+| `runtime.ts`     | Local execution admission, active operations, cancellation and status observers. |
+| `engine.ts`      | Flow state, execution planning, dependency resolution, run commits and lineage.  |
+| `pipeline.ts`    | Legacy reference API retained for regression coverage.                           |
+| `types.ts`       | Persisted data and task context contracts.                                       |
+| `storage.ts`     | Adapter interface, memory and single-writer JSON implementations.                |
+| `fingerprint.ts` | Canonical JSON and deterministic dependency hashes.                              |
+| `logger.ts`      | Optional transition-only console observer.                                       |
 
 ## Type system
 

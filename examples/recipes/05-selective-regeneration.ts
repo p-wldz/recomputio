@@ -24,4 +24,7 @@ const german = await flow.requireExecution('german');
 // Force the Polish task; only its changed descendants need recomputation.
 await flow.regenerate('polish', { cascade: true });
 console.log(await flow.getOutput());
-console.log('German execution unchanged:', german.id === (await flow.requireExecution('german')).id);
+console.log(
+  'German execution unchanged:',
+  german.id === (await flow.requireExecution('german')).id,
+);

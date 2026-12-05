@@ -4,8 +4,14 @@ import { definePipeline, input, createContainer } from '../dist/index.js';
 
 function definition() {
   return definePipeline('article', { inputs: { text: input(), title: input('Title') } })
-    .task('article', { dependencies: ['text', 'title'], execute: ({ text, title }) => ({ text, title }) })
-    .task('tags', { dependencies: (refs) => ({ text: refs.article.select((a) => a.text) }), execute: ({ text }) => text.split(' ') })
+    .task('article', {
+      dependencies: ['text', 'title'],
+      execute: ({ text, title }) => ({ text, title }),
+    })
+    .task('tags', {
+      dependencies: (refs) => ({ text: refs.article.select((a) => a.text) }),
+      execute: ({ text }) => text.split(' '),
+    })
     .output(({ article, tags }) => ({ title: article.title, tags }))
     .build();
 }
@@ -63,13 +69,12 @@ test('cancel active task, do not commit its result or start descendants', async 
         await new Promise((resolve, reject) => {
           if (ctx.signal.aborted) {
             reject(ctx.signal.reason);
-          }
-          else {
+          } else {
             ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true });
           }
         });
         return 1;
-      }
+      },
     })
     .task('child', { dependencies: ['slow'], execute: () => ++childCalls })
     .build();
@@ -87,8 +92,12 @@ test('cancel active task, do not commit its result or start descendants', async 
 
 test('immutable fluent branches and duplicate node checks', async () => {
   const base = definePipeline('base').task('first', { execute: () => 1 });
-  const left = base.task('left', { dependencies: ['first'], execute: ({ first }) => first + 1 }).build();
-  const right = base.task('right', { dependencies: ['first'], execute: ({ first }) => first + 2 }).build();
+  const left = base
+    .task('left', { dependencies: ['first'], execute: ({ first }) => first + 1 })
+    .build();
+  const right = base
+    .task('right', { dependencies: ['first'], execute: ({ first }) => first + 2 })
+    .build();
   assert.deepEqual(await left.run(), { first: 1, left: 2 });
   assert.deepEqual(await right.run(), { first: 1, right: 3 });
   assert.throws(() => base.task('first', { execute: () => 1 }), /Duplicate/);

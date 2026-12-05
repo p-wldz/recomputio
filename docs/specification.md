@@ -4,18 +4,18 @@
 
 Inputs are a list of English-language sources. One task creates an English article. Independent tasks generate English tags and translations into Polish, German and Spanish. Each translated article has its own tag task. Tags may depend on the article content field alone. All eight outputs have stable task IDs and typed aliases. Source changes do not automatically imply every downstream output changes.
 
-| Operation | Expected simulated calls |
-| --- | ---: |
-| First refresh | 8 |
-| Refresh without changes or after restart | 0 |
-| Force Polish translation with changed content | 2 |
-| Force Polish translation with identical content | 1 |
-| Regenerate only Polish tags | 1 |
-| Update all source content, changed descendants | Up to 8 |
-| Change only title; tags use content | No tag calls |
-| Add French branch | 2 |
-| Manually override Polish content (planned) | 1 for tags after refresh |
-| Restore previous matching execution (planned) | 0 if all reusable |
+| Operation                                       | Expected simulated calls |
+| ----------------------------------------------- | -----------------------: |
+| First refresh                                   |                        8 |
+| Refresh without changes or after restart        |                        0 |
+| Force Polish translation with changed content   |                        2 |
+| Force Polish translation with identical content |                        1 |
+| Regenerate only Polish tags                     |                        1 |
+| Update all source content, changed descendants  |                  Up to 8 |
+| Change only title; tags use content             |             No tag calls |
+| Add French branch                               |                        2 |
+| Manually override Polish content (planned)      | 1 for tags after refresh |
+| Restore previous matching execution (planned)   |        0 if all reusable |
 
 Calls are simulated task invocations, not guaranteed savings in actual currency. A forced cascade option may explicitly request additional calls; the default cascade is incremental.
 

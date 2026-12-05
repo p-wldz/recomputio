@@ -18,7 +18,7 @@ const result = flow.refresh({
     if (!stop && run.tasks.some((task) => task.status === 'running')) {
       stop = container.stop({ strategy: 'cancel' });
     }
-  }
+  },
 });
 try {
   await result;

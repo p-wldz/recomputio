@@ -1,6 +1,8 @@
 import { createContainer, definePipeline } from '../../src/index.js';
 
-const hello = definePipeline('hello').task('message', { execute: () => 'hello' }).build();
+const hello = definePipeline('hello')
+  .task('message', { execute: () => 'hello' })
+  .build();
 const worker = createContainer({ pipelines: { hello } });
 
 // A leader-election integration can call these methods on acquire/revoke.

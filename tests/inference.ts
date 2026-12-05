@@ -19,7 +19,7 @@ const engine = createEngine({
 export async function assertTypes(id: string) {
   const flow = await engine.pipelines.news.loadByExecution(id);
   const tags: string[] | undefined = await flow.get('polishTags');
-  const article: { title: string; content: string; } | undefined = await flow.get('polishNews');
+  const article: { title: string; content: string } | undefined = await flow.get('polishNews');
   const complete = await flow.requireResults();
   const completeTags: string[] = complete.polishTags;
   const historical = await flow.getExecution('polishTags', id);

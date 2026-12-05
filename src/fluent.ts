@@ -24,20 +24,29 @@ export function input<T>(...args: [] | [T]): Input<T, boolean> {
 type Inputs = Record<string, Input<unknown, boolean>>;
 type InputValue<T> = T extends Input<infer V, boolean> ? V : never;
 type InputRefs<I extends Inputs> = { [K in keyof I]: Ref<InputValue<I[K]>> };
-type RequiredKeys<I extends Inputs> = { [K in keyof I]: I[K]['optional'] extends true ? never : K }[keyof I];
-export type InputValues<I extends Inputs> = keyof I extends never ? Record<string, never> : {
-  [K in RequiredKeys<I>]: InputValue<I[K]>;
-} & { [K in Exclude<keyof I, RequiredKeys<I>>]?: InputValue<I[K]> };
-type RunOptions = { key?: string; onStatus?: (status: RunRecord) => void; };
-type Args<I extends Inputs> = RequiredKeys<I> extends never
-  ? [inputs?: InputValues<I>, options?: RunOptions]
-  : [inputs: InputValues<I>, options?: RunOptions];
+type RequiredKeys<I extends Inputs> = {
+  [K in keyof I]: I[K]['optional'] extends true ? never : K;
+}[keyof I];
+export type InputValues<I extends Inputs> = keyof I extends never
+  ? Record<string, never>
+  : {
+      [K in RequiredKeys<I>]: InputValue<I[K]>;
+    } & { [K in Exclude<keyof I, RequiredKeys<I>>]?: InputValue<I[K]> };
+type RunOptions = { key?: string; onStatus?: (status: RunRecord) => void };
+type Args<I extends Inputs> =
+  RequiredKeys<I> extends never
+    ? [inputs?: InputValues<I>, options?: RunOptions]
+    : [inputs: InputValues<I>, options?: RunOptions];
 type Name<R> = Extract<keyof R, string>;
 type Add<R, K extends string, T> = R & Record<K, Ref<Awaited<T>>>;
 type Definition<I extends Inputs, O extends Refs, P extends string> = Pipeline<InputRefs<I>, O, P>;
 type Mapper<O extends Refs, Result> = (results: Values<O>) => Result;
 
-function makeRef<T>(key: string, kind: Ref['kind'], project = (value: unknown): unknown => value): Ref<T> {
+function makeRef<T>(
+  key: string,
+  kind: Ref['kind'],
+  project = (value: unknown): unknown => value,
+): Ref<T> {
   return Object.freeze({
     key,
     kind,
@@ -99,30 +108,36 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
       version?: string;
     },
   ): Builder<P, I, Add<O, K, R>>;
-  task<K extends string, R>(key: K, config: {
-    dependencies?: readonly string[] | ((refs: InputRefs<I> & O) => Refs);
-    execute: (deps: never, ctx: Context) => R;
-    name?: string;
-    version?: string;
-  }): Builder<P, I, Add<O, K, R>> {
+  task<K extends string, R>(
+    key: K,
+    config: {
+      dependencies?: readonly string[] | ((refs: InputRefs<I> & O) => Refs);
+      execute: (deps: never, ctx: Context) => R;
+      name?: string;
+      version?: string;
+    },
+  ): Builder<P, I, Add<O, K, R>> {
     validKey(key);
     const refs = { ...this.inputRefs, ...this.outputs };
     if (Object.hasOwn(refs, key)) {
       throw new Error(`Duplicate node: ${key}`);
     }
 
-    const dependencies = typeof config.dependencies === 'function'
-      ? config.dependencies(refs)
-      : Object.fromEntries((config.dependencies ?? []).map((name) => {
-        if (!Object.hasOwn(refs, name)) {
-          throw new Error(`Unknown dependency: ${name}`);
-        }
-        const ref = refs[name];
-        if (!ref) {
-          throw new Error(`Unknown dependency: ${name}`);
-        }
-        return [name, ref];
-      }));
+    const dependencies =
+      typeof config.dependencies === 'function'
+        ? config.dependencies(refs)
+        : Object.fromEntries(
+            (config.dependencies ?? []).map((name) => {
+              if (!Object.hasOwn(refs, name)) {
+                throw new Error(`Unknown dependency: ${name}`);
+              }
+              const ref = refs[name];
+              if (!ref) {
+                throw new Error(`Unknown dependency: ${name}`);
+              }
+              return [name, ref];
+            }),
+          );
 
     for (const dep of Object.values(dependencies)) {
       const root = Object.hasOwn(refs, dep.key) ? refs[dep.key] : undefined;
@@ -140,9 +155,17 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
       execute: (values: Record<string, unknown>, ctx: Context) => execute(values as never, ctx),
     });
 
-    return new Builder(this.id, this.inputs, this.inputRefs, {
-      ...this.outputs, [key]: makeRef<Awaited<R>>(key, 'task'),
-    } as Add<O, K, R>, [...this.tasks, task], this.storage);
+    return new Builder(
+      this.id,
+      this.inputs,
+      this.inputRefs,
+      {
+        ...this.outputs,
+        [key]: makeRef<Awaited<R>>(key, 'task'),
+      } as Add<O, K, R>,
+      [...this.tasks, task],
+      this.storage,
+    );
   }
 
   /** Map fresh task results to a custom synchronous output. */
@@ -170,15 +193,15 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
 export function definePipeline<
   const P extends string,
   const I extends Inputs = Record<never, never>,
->(
-  id: P, options: { inputs?: I; storage?: StorageAdapter; } = {},
-): Builder<P, I> {
+>(id: P, options: { inputs?: I; storage?: StorageAdapter } = {}): Builder<P, I> {
   validKey(id);
   const inputs = Object.freeze({ ...options.inputs }) as I;
-  const refs = Object.fromEntries(Object.keys(inputs).map((key) => {
-    validKey(key);
-    return [key, makeRef(key, 'input')];
-  })) as InputRefs<I>;
+  const refs = Object.fromEntries(
+    Object.keys(inputs).map((key) => {
+      validKey(key);
+      return [key, makeRef(key, 'input')];
+    }),
+  ) as InputRefs<I>;
   return new Builder(id, inputs, refs, {}, [], options.storage);
 }
 
@@ -274,8 +297,15 @@ export class BoundPipeline<P extends string, I extends Inputs, O extends Refs, R
   private readonly engine;
   private tail: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly pipeline: RunnablePipeline<P, I, O, R>, private readonly runtime: Runtime) {
-    this.engine = createEngine({ storage: runtime.storage, pipelines: { pipeline: pipeline.definition }, runtime });
+  constructor(
+    private readonly pipeline: RunnablePipeline<P, I, O, R>,
+    private readonly runtime: Runtime,
+  ) {
+    this.engine = createEngine({
+      storage: runtime.storage,
+      pipelines: { pipeline: pipeline.definition },
+      runtime,
+    });
   }
 
   private normalize(raw: InputValues<I> | undefined): Values<InputRefs<I>> {
@@ -288,14 +318,18 @@ export class BoundPipeline<P extends string, I extends Inputs, O extends Refs, R
         throw new Error(`Unknown input: ${key}`);
       }
     }
-    const values = Object.fromEntries(Object.entries(this.pipeline.inputs).map(([key, spec]) => {
-      const value = Object.hasOwn(supplied, key) ? supplied[key as keyof typeof supplied] : spec.defaultValue;
-      if (!Object.hasOwn(supplied, key) && !spec.optional) {
-        throw new Error(`Missing input: ${key}`);
-      }
-      fingerprint(value);
-      return [key, structuredClone(value)];
-    }));
+    const values = Object.fromEntries(
+      Object.entries(this.pipeline.inputs).map(([key, spec]) => {
+        const value = Object.hasOwn(supplied, key)
+          ? supplied[key as keyof typeof supplied]
+          : spec.defaultValue;
+        if (!Object.hasOwn(supplied, key) && !spec.optional) {
+          throw new Error(`Missing input: ${key}`);
+        }
+        fingerprint(value);
+        return [key, structuredClone(value)];
+      }),
+    );
     return values as Values<InputRefs<I>>;
   }
 
@@ -343,8 +377,8 @@ export class BoundPipeline<P extends string, I extends Inputs, O extends Refs, R
   }
 
   private async findKey(key: string) {
-    return (await this.runtime.storage.list()).find((record) =>
-      record.pipelineId === this.pipeline.id && record.businessKey === key,
+    return (await this.runtime.storage.list()).find(
+      (record) => record.pipelineId === this.pipeline.id && record.businessKey === key,
     );
   }
 
@@ -357,12 +391,15 @@ export class BoundPipeline<P extends string, I extends Inputs, O extends Refs, R
   /** Create a fresh flow without executing tasks. A supplied key must be unused. */
   create(...[raw, options]: Args<I>) {
     return this.serialized(async () => {
-      if (options?.key !== undefined && await this.findKey(options.key)) {
+      if (options?.key !== undefined && (await this.findKey(options.key))) {
         throw new Error('Flow key already exists');
       }
-      return this.wrap(await this.engine.pipelines.pipeline.create({
-        inputs: this.normalize(raw), ...(options?.key === undefined ? {} : { key: options.key }),
-      }));
+      return this.wrap(
+        await this.engine.pipelines.pipeline.create({
+          inputs: this.normalize(raw),
+          ...(options?.key === undefined ? {} : { key: options.key }),
+        }),
+      );
     });
   }
 
@@ -374,26 +411,33 @@ export class BoundPipeline<P extends string, I extends Inputs, O extends Refs, R
   /** Return results together with persistent IDs and execution statistics. */
   runDetailed(...[raw, options]: Args<I>) {
     // Serialize keyed convenience runs in this binding; distributed claims are a roadmap item.
-    return this.runtime.execute((signal) => this.serialized(async () => {
-      signal.throwIfAborted();
-      const inputs = this.normalize(raw);
-      const existing = options?.key === undefined ? undefined : await this.findKey(options.key);
-      const flow = existing ? await this.load(existing.id) : this.wrap(await this.engine.pipelines.pipeline.create({
-        inputs, ...(options?.key === undefined ? {} : { key: options.key }),
-      }));
-      if (existing) {
-        await flow.setInputs(inputs);
-      }
-      const run = await flow[admittedRefresh](signal, options?.onStatus);
-      return {
-        results: await flow.getOutput(),
-        flowId: flow.id,
-        runId: run.id,
-        stats: {
-          executed: run.tasks.filter((task) => task.status === 'completed').length,
-          reused: run.tasks.filter((task) => task.status === 'cached').length,
-        },
-      };
-    }));
+    return this.runtime.execute((signal) =>
+      this.serialized(async () => {
+        signal.throwIfAborted();
+        const inputs = this.normalize(raw);
+        const existing = options?.key === undefined ? undefined : await this.findKey(options.key);
+        const flow = existing
+          ? await this.load(existing.id)
+          : this.wrap(
+              await this.engine.pipelines.pipeline.create({
+                inputs,
+                ...(options?.key === undefined ? {} : { key: options.key }),
+              }),
+            );
+        if (existing) {
+          await flow.setInputs(inputs);
+        }
+        const run = await flow[admittedRefresh](signal, options?.onStatus);
+        return {
+          results: await flow.getOutput(),
+          flowId: flow.id,
+          runId: run.id,
+          stats: {
+            executed: run.tasks.filter((task) => task.status === 'completed').length,
+            reused: run.tasks.filter((task) => task.status === 'cached').length,
+          },
+        };
+      }),
+    );
   }
 }

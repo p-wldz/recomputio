@@ -1,6 +1,8 @@
 import { createContainer, definePipeline } from '../../src/index.js';
 
-const job = definePipeline('job').task('result', { execute: () => 'processed' }).build();
+const job = definePipeline('job')
+  .task('result', { execute: () => 'processed' })
+  .build();
 const worker = createContainer({ pipelines: { job }, autoStart: false });
 
 // Simulate external leader-election callbacks. This is not a distributed lock.

@@ -22,21 +22,21 @@ See `docs/specification.md` for detailed contracts, edge cases, scenarios and ex
 
 ## P0: establish a reliable local engine
 
-| ID | Work item | Status | Depends on |
-| --- | --- | --- | --- |
-| CORE-01 | Inferred public types and typed registry | Implemented baseline; extend tests | None |
-| CORE-02 | Graph validation and stable identity | Implemented baseline; hardening remains | CORE-01 |
-| CORE-03 | Incremental execution and strict freshness | Implemented baseline; policy coverage remains | CORE-02 |
-| CORE-04 | Complete planning and regeneration policies | Partial | CORE-03 |
-| DATA-01 | Versioned persistent record format and validation | Planned | CORE-02 |
-| DATA-02 | History, lineage, overrides and restoration | Partial | DATA-01 |
-| DATA-03 | Durable storage contract and indexed lookups | Planned | DATA-01 |
-| RUN-01 | Accurate live task status and run lifecycle | Partial | CORE-03 |
-| RUN-02 | Parallel execution, cancellation and retry | Partial: cooperative cancellation | RUN-01, DATA-03 |
-| API-01 | Fluent public contract, standalone and custom output hardening | Partial: baseline implemented | CORE-01 |
-| API-02 | Business-key identity and atomic upsert | Partial: per-binding lookup | DATA-03 |
-| LIFE-01 | Container lifecycle and ownership | Partial: local runtime implemented | RUN-02 |
-| DX-01 | Runnable examples, simulations and strict checks | Implemented baseline | CORE-03 |
+| ID      | Work item                                                      | Status                                        | Depends on      |
+| ------- | -------------------------------------------------------------- | --------------------------------------------- | --------------- |
+| CORE-01 | Inferred public types and typed registry                       | Implemented baseline; extend tests            | None            |
+| CORE-02 | Graph validation and stable identity                           | Implemented baseline; hardening remains       | CORE-01         |
+| CORE-03 | Incremental execution and strict freshness                     | Implemented baseline; policy coverage remains | CORE-02         |
+| CORE-04 | Complete planning and regeneration policies                    | Partial                                       | CORE-03         |
+| DATA-01 | Versioned persistent record format and validation              | Planned                                       | CORE-02         |
+| DATA-02 | History, lineage, overrides and restoration                    | Partial                                       | DATA-01         |
+| DATA-03 | Durable storage contract and indexed lookups                   | Planned                                       | DATA-01         |
+| RUN-01  | Accurate live task status and run lifecycle                    | Partial                                       | CORE-03         |
+| RUN-02  | Parallel execution, cancellation and retry                     | Partial: cooperative cancellation             | RUN-01, DATA-03 |
+| API-01  | Fluent public contract, standalone and custom output hardening | Partial: baseline implemented                 | CORE-01         |
+| API-02  | Business-key identity and atomic upsert                        | Partial: per-binding lookup                   | DATA-03         |
+| LIFE-01 | Container lifecycle and ownership                              | Partial: local runtime implemented            | RUN-02          |
+| DX-01   | Runnable examples, simulations and strict checks               | Implemented baseline                          | CORE-03         |
 
 ### API-01: fluent public contract and final projection
 
@@ -104,16 +104,16 @@ Maintain zero-key deterministic examples and a verbose news playground with live
 
 ## P1: production storage and events
 
-| ID | Work item | Depends on |
-| --- | --- | --- |
-| STORE-01 | Shared adapter compliance suite | DATA-03 |
-| STORE-02 | SQLite adapter | STORE-01 |
-| STORE-03 | MongoDB adapter | STORE-01 |
-| STORE-04 | Redis adapter | STORE-01 |
-| EVENT-01 | Typed engine/pipeline/flow/task subscriptions | RUN-01 |
-| EVENT-02 | Durable delivery and replay | EVENT-01, DATA-03 |
-| OPS-01 | Lifecycle and multiple engine instances | EVENT-01, RUN-02 |
-| OPS-02 | Retention, export/import, isolation and security | DATA-03 |
+| ID       | Work item                                        | Depends on        |
+| -------- | ------------------------------------------------ | ----------------- |
+| STORE-01 | Shared adapter compliance suite                  | DATA-03           |
+| STORE-02 | SQLite adapter                                   | STORE-01          |
+| STORE-03 | MongoDB adapter                                  | STORE-01          |
+| STORE-04 | Redis adapter                                    | STORE-01          |
+| EVENT-01 | Typed engine/pipeline/flow/task subscriptions    | RUN-01            |
+| EVENT-02 | Durable delivery and replay                      | EVENT-01, DATA-03 |
+| OPS-01   | Lifecycle and multiple engine instances          | EVENT-01, RUN-02  |
+| OPS-02   | Retention, export/import, isolation and security | DATA-03           |
 
 ### STORE-01 through STORE-04
 
@@ -123,7 +123,6 @@ Provide optional packages, never bundled database drivers. Accept an existing cl
 
 Current `onStatus` is a local snapshot subscription. Add typed lifecycle events rather than forcing consumers to diff snapshots: `flow:created`, `input:changed`, `run:started`, `run:completed`, `run:failed`, `run:cancelled`, `task:started`, `task:completed`, `task:outputChanged`, `task:cached`, `task:invalidated`, `task:failed`, `task:overridden`, and `task:restored`. A pipeline listener should narrow `event.output` by its task key; a task listener should infer its exact output type. Add flow/run scoping, unsubscribe, and cleanup. `task:completed` can occur with identical output; `task:outputChanged` fires only on actual canonical change. Use sanitized metadata by default; raw output is explicitly requested. Observer errors (sync and async) must not alter successful task commits. Test unsubscribe, reentrant observers, callback exceptions, no notification before commit and event sequencing.
 
-
 Provide strongly typed listeners with unsubscribe at engine, pipeline, flow, run and task scope. A completed event is different from an output-changed event. Support AsyncIterable status updates with cancellation, initial snapshot and termination. Emit only after persistence commits. Separate local notifications from durable delivery; introduce event IDs, ordered per-flow sequence, replay and transactional outbox where supported. Handle duplicate and out-of-order events; observers must not fail successful tasks. No implicit global singleton.
 
 ### OPS-01 and OPS-02
@@ -132,14 +131,14 @@ Explicit start/stop, idempotent initialization and safe shutdown. Storage, event
 
 ## P2: reactive execution and integration
 
-| ID | Work item | Depends on |
-| --- | --- | --- |
-| REACT-01 | Opt-in auto-refresh, debounce and budgets | RUN-02, EVENT-01 |
-| REACT-02 | Typed external sources, file/value dependencies | CORE-04, DATA-01 |
+| ID       | Work item                                             | Depends on       |
+| -------- | ----------------------------------------------------- | ---------------- |
+| REACT-01 | Opt-in auto-refresh, debounce and budgets             | RUN-02, EVENT-01 |
+| REACT-02 | Typed external sources, file/value dependencies       | CORE-04, DATA-01 |
 | REACT-03 | Event triggers, scheduling and durable queue adapters | EVENT-02, OPS-01 |
-| REACT-04 | Cross-flow dependencies | REACT-03 |
-| AI-01 | Provider usage metrics and optional integrations | RUN-01 |
-| DX-02 | Graph inspector, CLI and devtools | RUN-01, EVENT-01 |
+| REACT-04 | Cross-flow dependencies                               | REACT-03         |
+| AI-01    | Provider usage metrics and optional integrations      | RUN-01           |
+| DX-02    | Graph inspector, CLI and devtools                     | RUN-01, EVENT-01 |
 
 ### REACT-01 through REACT-04
 
@@ -150,7 +149,6 @@ Explicit start/stop, idempotent initialization and safe shutdown. Storage, event
 **REACT-03: triggers and schedulers.** Typed business events (e.g. `news.sources.updated`) resolve a specific authorized flow/key and schedule an update. Distinguish observer events from commands. Event IDs provide deduplication, not exactly-once external effects. Introduce scheduler contract with inline/local implementations, then optional BullMQ or existing queue integration. Persist due jobs, retry policy and claim state; restart must recover due work. Local intervals stop with the container and cannot survive process downtime. Provide CRON timezone/DST semantics and avoid cross-container duplicate schedules. Test retry, deduplication, stop/restart and lost lease with controlled clocks.
 
 **REACT-04: cross-flow dependencies.** A reference binds a source pipeline plus a concrete source flow/business key and task output/selector. Store upstream flow/execution IDs, projected fingerprints and version metadata. Detect cross-flow cycles before scheduling and use bounded propagation to avoid feedback loops. Regenerating a source branch only affects registered downstream dependents if their projection changes. Test missing sources, deleted revisions, tenant mismatch, unchanged output and cycle rejection. Do not run arbitrary pipeline chains without a defined ownership policy.
-
 
 Keep automatic spending disabled by default. Coalesce updates, deduplicate event IDs, support rate and cost limits, and route a typed event to a specific authorized flow. External sources infer results from `fetch`; compare fetched content, not timestamps alone. Support explicit file contents, version values and model parameters as dependencies. Schedulers should integrate with existing queue infrastructure rather than requiring a hosted platform. Local timers do not survive process downtime; durable scheduling requires persistent jobs, retries and recovery. Cross-flow references must identify a specific source instance, validate compatibility, prevent cycles, and preserve lineage across flows. Test unrelated changes, repeated events and disabled triggers.
 

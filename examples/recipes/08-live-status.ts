@@ -4,10 +4,11 @@ import { consoleLogger, definePipeline } from '../../src/index.js';
 const pipeline = definePipeline('report')
   .task('data', {
     name: 'Prepare report data',
-    execute: async (_, ctx) => ctx.step('Fetch source records', async () => {
-      await delay(30);
-      return [1, 2, 3];
-    }),
+    execute: async (_, ctx) =>
+      ctx.step('Fetch source records', async () => {
+        await delay(30);
+        return [1, 2, 3];
+      }),
   })
   .task('report', {
     dependencies: ['data'],

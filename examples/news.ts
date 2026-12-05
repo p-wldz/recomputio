@@ -61,7 +61,8 @@ export async function demo() {
   });
 
   await flow.refresh({
-    onStatus: (run) => console.log(run.tasks.map((task) => `${task.name}: ${task.status}`).join(', ')),
+    onStatus: (run) =>
+      console.log(run.tasks.map((task) => `${task.name}: ${task.status}`).join(', ')),
   });
 
   const generation = await flow.requireExecution('polishTags');

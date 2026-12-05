@@ -17,7 +17,7 @@ type AnyPipeline = Pipeline;
 type Input<P extends AnyPipeline> = Values<P['inputs']>;
 type Output<P extends AnyPipeline> = Values<P['outputs']>;
 type Key<P extends AnyPipeline> = Extract<keyof Output<P>, string>;
-type TypedExecution<T> = Omit<ExecutionRecord, 'output'> & { output: T; };
+type TypedExecution<T> = Omit<ExecutionRecord, 'output'> & { output: T };
 type PlanStatus = 'current' | 'missing' | 'stale' | 'conditional';
 export type StatusObserver = (run: RunRecord) => void;
 
@@ -228,7 +228,9 @@ export class Flow<P extends AnyPipeline> {
     }
 
     for (const [key, value] of Object.entries(inputs)) {
-      const ref = Object.hasOwn(this.definition.inputs, key) ? this.definition.inputs[key] : undefined;
+      const ref = Object.hasOwn(this.definition.inputs, key)
+        ? this.definition.inputs[key]
+        : undefined;
 
       if (!ref) {
         throw new Error(`Unknown input: ${key}`);
@@ -250,14 +252,11 @@ export class Flow<P extends AnyPipeline> {
     return this.execute(undefined, false, notify, signal);
   }
 
-  async refresh(options: { onStatus?: StatusObserver; } = {}) {
+  async refresh(options: { onStatus?: StatusObserver } = {}) {
     return this.runExecution(undefined, false, options.onStatus);
   }
 
-  async regenerate(
-    key: Key<P>,
-    options: { cascade?: boolean; onStatus?: StatusObserver; } = {},
-  ) {
+  async regenerate(key: Key<P>, options: { cascade?: boolean; onStatus?: StatusObserver } = {}) {
     return this.runExecution(this.taskKey(key), options.cascade ?? false, options.onStatus);
   }
 
@@ -483,9 +482,7 @@ export function createEngine<const R extends Registry>(options: {
   }
 
   async function findByRun(runId: string) {
-    const record = (await storage.list()).find((flow) =>
-      flow.runs.some((run) => run.id === runId),
-    );
+    const record = (await storage.list()).find((flow) => flow.runs.some((run) => run.id === runId));
 
     if (!record) {
       throw new Error('Run not found');
@@ -524,7 +521,7 @@ export function createEngine<const R extends Registry>(options: {
       async loadByRun(runId: string) {
         return load((await findByRun(runId)).id);
       },
-      async create(config: { inputs: Input<P>; key?: string; }) {
+      async create(config: { inputs: Input<P>; key?: string }) {
         const inputs: Record<string, unknown> = {};
 
         for (const [alias, ref] of Object.entries(definition.inputs)) {

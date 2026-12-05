@@ -73,9 +73,9 @@ for (const kind of ['memory', 'json']) {
       calls.length = 0;
       await loaded.setInputs({ sources: ['changed'] });
       const states = [];
-      const run = await loaded.refresh({ onStatus: state => states.push(state) });
+      const run = await loaded.refresh({ onStatus: (state) => states.push(state) });
       assert.equal(calls.length, 5);
-      assert.ok(states.some(state => state.tasks.some(t => t.activity === 'Extracting tags')));
+      assert.ok(states.some((state) => state.tasks.some((t) => t.activity === 'Extracting tags')));
       assert.equal((await engine.loadRun(run.id)).status, 'completed');
       assert.equal((await loaded.getHistory('plTags')).length, 2);
       assert.equal((await engine.loadByExecution(tags.id)).id, flow.id);
@@ -86,7 +86,10 @@ for (const kind of ['memory', 'json']) {
 }
 test('rejects non-JSON input', async () => {
   const engine = setup(memoryStorage(), []);
-  await assert.rejects(engine.pipelines.news.create({ inputs: { sources: [undefined] } }), /JSON-compatible/);
+  await assert.rejects(
+    engine.pipelines.news.create({ inputs: { sources: [undefined] } }),
+    /JSON-compatible/,
+  );
 });
 
 test('freshness, planning and historical execution lookup', async () => {

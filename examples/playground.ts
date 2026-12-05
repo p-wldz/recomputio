@@ -3,7 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { createContainer, definePipeline, input, jsonStorage, memoryStorage } from '../src/index.js';
+import {
+  createContainer,
+  definePipeline,
+  input,
+  jsonStorage,
+  memoryStorage,
+} from '../src/index.js';
 import type { RunRecord } from '../src/index.js';
 
 const args = process.argv.slice(2);
@@ -17,7 +23,7 @@ let calls = 0;
 let translationRevision = 1;
 let previous = new Map<string, string>();
 
-type Article = { title: string; content: string; };
+type Article = { title: string; content: string };
 
 // The simulated provider functions are shared by tasks, not coupled to the engine.
 async function translate(article: Article, language: string) {
@@ -34,62 +40,72 @@ async function keywords(content: string) {
 }
 
 function definition() {
-  return definePipeline('news', { inputs: { sources: input<Article[]>() } })
-    .task('englishNews', {
-      name: 'Generate English article',
-      dependencies: ['sources'],
-      execute: ({ sources }, ctx) => ctx.step('Read sources and compose article', async () => {
-        calls++;
-        await delay(fast ? 0 : 180);
-        return {
-          title: sources[0]?.title ?? '',
-          content: sources.map((source) => source.content).join(' '),
-        };
-      }),
-    })
-    .task('englishTags', {
-      name: 'Generate English tags',
-      dependencies: (refs) => ({ content: refs.englishNews.select((article) => article.content) }),
-      execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
-    })
-    .task('polishNews', {
-      name: 'Translate article to Polish',
-      dependencies: ['englishNews'],
-      execute: ({ englishNews }, ctx) => ctx.step('Simulate Polish translation', () => translate(englishNews, 'pl')),
-    })
-    .task('germanNews', {
-      name: 'Translate article to German',
-      dependencies: ['englishNews'],
-      execute: ({ englishNews }, ctx) => ctx.step('Simulate German translation', () => translate(englishNews, 'de')),
-    })
-    .task('spanishNews', {
-      name: 'Translate article to Spanish',
-      dependencies: ['englishNews'],
-      execute: ({ englishNews }, ctx) => ctx.step('Simulate Spanish translation', () => translate(englishNews, 'es')),
-    })
-    .task('polishTags', {
-      name: 'Generate Polish tags',
-      dependencies: (refs) => ({ content: refs.polishNews.select((article) => article.content) }),
-      execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
-    })
-    .task('germanTags', {
-      name: 'Generate German tags',
-      dependencies: (refs) => ({ content: refs.germanNews.select((article) => article.content) }),
-      execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
-    })
-    .task('spanishTags', {
-      name: 'Generate Spanish tags',
-      dependencies: (refs) => ({ content: refs.spanishNews.select((article) => article.content) }),
-      execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
-    })
-    // Keep the public result separate from internal task keys and execution history.
-    .output((r) => ({
-      en: { article: r.englishNews, tags: r.englishTags },
-      pl: { article: r.polishNews, tags: r.polishTags },
-      de: { article: r.germanNews, tags: r.germanTags },
-      es: { article: r.spanishNews, tags: r.spanishTags },
-    }))
-    .build();
+  return (
+    definePipeline('news', { inputs: { sources: input<Article[]>() } })
+      .task('englishNews', {
+        name: 'Generate English article',
+        dependencies: ['sources'],
+        execute: ({ sources }, ctx) =>
+          ctx.step('Read sources and compose article', async () => {
+            calls++;
+            await delay(fast ? 0 : 180);
+            return {
+              title: sources[0]?.title ?? '',
+              content: sources.map((source) => source.content).join(' '),
+            };
+          }),
+      })
+      .task('englishTags', {
+        name: 'Generate English tags',
+        dependencies: (refs) => ({
+          content: refs.englishNews.select((article) => article.content),
+        }),
+        execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
+      })
+      .task('polishNews', {
+        name: 'Translate article to Polish',
+        dependencies: ['englishNews'],
+        execute: ({ englishNews }, ctx) =>
+          ctx.step('Simulate Polish translation', () => translate(englishNews, 'pl')),
+      })
+      .task('germanNews', {
+        name: 'Translate article to German',
+        dependencies: ['englishNews'],
+        execute: ({ englishNews }, ctx) =>
+          ctx.step('Simulate German translation', () => translate(englishNews, 'de')),
+      })
+      .task('spanishNews', {
+        name: 'Translate article to Spanish',
+        dependencies: ['englishNews'],
+        execute: ({ englishNews }, ctx) =>
+          ctx.step('Simulate Spanish translation', () => translate(englishNews, 'es')),
+      })
+      .task('polishTags', {
+        name: 'Generate Polish tags',
+        dependencies: (refs) => ({ content: refs.polishNews.select((article) => article.content) }),
+        execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
+      })
+      .task('germanTags', {
+        name: 'Generate German tags',
+        dependencies: (refs) => ({ content: refs.germanNews.select((article) => article.content) }),
+        execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
+      })
+      .task('spanishTags', {
+        name: 'Generate Spanish tags',
+        dependencies: (refs) => ({
+          content: refs.spanishNews.select((article) => article.content),
+        }),
+        execute: ({ content }, ctx) => ctx.step('Extract keywords', () => keywords(content)),
+      })
+      // Keep the public result separate from internal task keys and execution history.
+      .output((r) => ({
+        en: { article: r.englishNews, tags: r.englishTags },
+        pl: { article: r.polishNews, tags: r.polishTags },
+        de: { article: r.germanNews, tags: r.germanTags },
+        es: { article: r.spanishNews, tags: r.spanishTags },
+      }))
+      .build()
+  );
 }
 
 function makeEngine(storage = persistent ? jsonStorage(directory) : memoryStorage()) {
@@ -211,7 +227,9 @@ async function main() {
   if (persistent) {
     await mkdir(directory, { recursive: true });
     await writeFile(manifest, JSON.stringify({ generationId: original.id }, null, 2));
-    console.log('\nSaved historical ID. Run npm run example:resume to restore it in another process.');
+    console.log(
+      '\nSaved historical ID. Run npm run example:resume to restore it in another process.',
+    );
   }
 
   console.log('\nAll playground assertions passed. No external AI calls were made.');

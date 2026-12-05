@@ -1,6 +1,8 @@
 import { createContainer, definePipeline, input } from '../src/index.js';
 
-const news = definePipeline('news', { inputs: { sources: input<string[]>(), language: input('en') } })
+const news = definePipeline('news', {
+  inputs: { sources: input<string[]>(), language: input('en') },
+})
   .task('article', {
     dependencies: ['sources', 'language'],
     execute: async ({ sources, language }) => ({ title: language, content: sources.join(' ') }),
@@ -12,11 +14,14 @@ const news = definePipeline('news', { inputs: { sources: input<string[]>(), lang
   .output(({ article, tags }) => ({ title: article.title, keywords: tags }))
   .build();
 
-const hello = definePipeline('hello').task('message', { execute: () => 'hello' }).output(({ message }) => message).build();
+const hello = definePipeline('hello')
+  .task('message', { execute: () => 'hello' })
+  .output(({ message }) => message)
+  .build();
 const container = createContainer({ pipelines: { news, hello } });
 
 export async function verify() {
-  const value: { title: string; keywords: string[]; } = await news.run({ sources: ['a'] });
+  const value: { title: string; keywords: string[] } = await news.run({ sources: ['a'] });
   const text: string = await container.pipelines.hello.run();
   const flow = await container.pipelines.news.create({ sources: [] });
   const tags: string[] | undefined = await flow.get('tags');
@@ -40,6 +45,6 @@ export async function verifyRegistry(id: string) {
     const output: string = await flow.getOutput();
     return output;
   }
-  const output: { title: string; keywords: string[]; } = await flow.getOutput();
+  const output: { title: string; keywords: string[] } = await flow.getOutput();
   return output;
 }
