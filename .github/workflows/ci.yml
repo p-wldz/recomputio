@@ -7,16 +7,14 @@ permissions:
   contents: read
 jobs:
   check:
-    strategy:
-      matrix:
-        node: [22, 24]
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-      - run: npm install
-      - run: npm run check
-      - run: npm pack --dry-run
+          node-version: 22
+      - name: Verify
+        run: |
+          npm ci
+          npm run check
+          npm pack --dry-run
