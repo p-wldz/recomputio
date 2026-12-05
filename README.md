@@ -17,6 +17,7 @@ A TypeScript-first, persistent incremental execution engine for long-lived deriv
 - [Persistence and history](#persistence-and-history)
 - [Containers and lifecycle](#containers-and-lifecycle)
 - [Live status and logging](#live-status-and-logging)
+- [Task context](#task-context)
 - [API reference](#api-reference)
 - [Examples and simulation](#examples-and-simulation)
 - [Development and release](#development-and-release)
@@ -64,7 +65,7 @@ sources ──> article (AI) ──> Polish translation ──> Polish tags (AI)
 - `dependencies` describe exactly which earlier inputs or task results matter. A selector can depend on one field, so unrelated changes do not trigger downstream work.
 - `.output()` maps fresh task results to the value returned by `run()`. It is a synchronous projection, not another persisted task.
 
-A task is the unit to use for expensive or independently rerunnable work. Inside a task, `ctx.step()` only reports progress for a nested operation. It does not create a separate cache entry, execution record, or recovery checkpoint.
+A task is the unit to use for expensive or independently rerunnable work. Inside a task, `ctx.step()` only changes the activity text visible to status observers while it runs a callback. It does not create a separate cache entry, execution record, or recovery checkpoint.
 
 ## Inputs and tasks
 
@@ -123,7 +124,7 @@ const result = await pipeline.run({ text: ' Hello world ' });
 // Inferred: { message: string; length: number }
 ```
 
-The mapper is synchronous and should be pure. It may return a JSON-compatible primitive, array, or object. It is not a task: it has no execution ID, retry, dependency fingerprint, or separate persisted result. It runs on every final output read; changing only the mapping does not regenerate the task results. Put costly or asynchronous work in a task instead. `flow.getOutput()` checks freshness before mapping. If the mapper throws, the call rejects, but previously successful task executions and the completed execution run remain saved.
+The mapper is synchronous and should be pure. Its return value is not persisted, so it may be any ordinary JavaScript value; task results themselves must remain JSON-compatible to be stored. It is not a task: it has no execution ID, retry, dependency fingerprint, or separate persisted result. It runs on every final output read; changing only the mapping does not regenerate the task results. Put costly or asynchronous work in a task instead. `flow.getOutput()` checks freshness before mapping. If the mapper throws, the call rejects, but previously successful task executions and the completed execution run remain saved.
 
 Internal task results, execution history and selective regeneration remain accessible even when the output excludes those fields.
 
@@ -242,6 +243,46 @@ const report = definePipeline('report')
 
 `getStatus(runId?)` returns persisted run/task states, including current activity, waiting dependencies, execution IDs, timestamps and errors. `container.getActiveRuns()` lists persisted running records for registered pipeline IDs (not a guarantee of live workers after crashes). Recomputio cannot infer the internals of opaque functions; use context activity methods to explain them. Independent tasks are currently executed sequentially. Async streaming and durable nonblocking run handles are planned.
 
+## Task context
+
+Every `execute(dependencies, ctx)` receives only its declared dependency values and a context for the current task attempt. Use it for correlation, cooperative cancellation, and an honest human-readable description of work in progress. It does not add graph nodes or alter what is cached.
+
+```ts
+.task('summary', {
+  dependencies: ['document'],
+  execute: async ({ document }, ctx) => {
+    // Useful in provider logs: these IDs identify this exact task attempt.
+    logger.info({ flowId: ctx.flowId, runId: ctx.runId, executionId: ctx.executionId });
+
+    await ctx.setActivity('Removing duplicate paragraphs');
+    const paragraphs = await ctx.step('Writing summary', () => summarize(document));
+
+    return paragraphs;
+  },
+})
+```
+
+`ctx.flowId` identifies the durable flow, `ctx.runId` identifies this refresh/regeneration attempt, and `ctx.executionId` identifies this particular execution of the task. They are useful for logs and support tooling; do not parse their values or use them as business keys. `ctx.signal` is an `AbortSignal`: pass it to APIs that support cancellation, such as `fetch`, SDK calls, or `node:timers/promises`.
+
+`await ctx.setActivity(message)` saves the current activity so status observers can show a useful explanation while the task is running. `await ctx.step(name, callback)` is exactly this convenience wrapper:
+
+```ts
+await ctx.setActivity(name);
+return await callback();
+```
+
+It preserves the callback's return type and propagates its errors. Its only purpose is better live status. For example, a UI or console logger can change from `running: summarize` to `running: Calling OpenAI` while the provider request is pending.
+
+Use `step` for a single, named operation inside a longer task:
+
+- calling an AI provider (`ctx.step('Calling OpenAI', () => client.responses.create(...))`);
+- downloading an input file (`ctx.step('Downloading invoice PDF', () => fetch(...))`);
+- running one slow query (`ctx.step('Loading customer orders', () => db.query(...))`).
+
+Use `setActivity` when one phase contains several statements. Use neither when no one needs live status; calling the function directly is equivalent for the task result. If the work needs its own fingerprint, history, selective regeneration, or cache reuse, make it another pipeline task rather than a `step`.
+
+Neither method creates a nested task, execution record, cache entry, retry boundary, timing span, or recovery checkpoint. See [`12-task-context`](examples/recipes/12-task-context.ts) for a complete runnable example that prints the activity observers receive.
+
 ## API reference
 
 This table documents the implemented fluent API. Proposed APIs appear only in the roadmap. See [API contracts](docs/api.md) for edge cases, types and errors.
@@ -315,6 +356,8 @@ This table documents the implemented fluent API. Proposed APIs appear only in th
 | `consoleLogger(write?)`                                | Status observer that prints transitions only.                   |
 
 The previous prototype's `createPipeline`/`createEngine` reference API remains exported for compatibility with old fixtures. New examples and features use `definePipeline` and optional `createContainer`. See the roadmap for a migration/deprecation policy before the first stable release.
+
+The table is an index, not a substitute for behavior. [`docs/api.md`](docs/api.md) now groups every implemented operation by intent, shows the smallest useful call, its result, and important failure/freshness rules. Start there when integrating an existing application.
 
 ## Examples and simulation
 
