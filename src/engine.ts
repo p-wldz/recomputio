@@ -18,7 +18,8 @@ type Input<P extends AnyPipeline> = Values<P['inputs']>;
 type Output<P extends AnyPipeline> = Values<P['outputs']>;
 type Key<P extends AnyPipeline> = Extract<keyof Output<P>, string>;
 type TypedExecution<T> = Omit<ExecutionRecord, 'output'> & { output: T };
-export type PlanStatus = 'current' | 'missing' | 'stale' | 'conditional';
+export type PlanStatus =
+  'current' | 'missing' | 'stale' | 'conditional' | 'forced' | 'blocked' | 'outside';
 export interface PlanItem {
   taskKey: string;
   name: string;
@@ -29,6 +30,10 @@ export interface PlanItem {
 export interface PlanOptions<P extends AnyPipeline = AnyPipeline> {
   /** Hypothetical input patch used only for this plan. */
   inputs?: Partial<Input<P>>;
+  /** Task to force, using the same scope as regenerate. */
+  from?: Key<P>;
+  /** Include descendants of from, checking them incrementally. */
+  cascade?: boolean;
 }
 export type StatusObserver = (run: RunRecord) => void;
 
@@ -74,10 +79,14 @@ function resolveTask(record: FlowRecord, task: TaskDefinition) {
   return { values, lineage, hash: fingerprint({ version: task.version, values }) };
 }
 
-function planRecord(definition: AnyPipeline, record: FlowRecord): PlanItem[] {
+function planRecord(
+  definition: AnyPipeline,
+  record: FlowRecord,
+  options: { target?: string; cascade?: boolean } = {},
+): PlanItem[] {
   const states = new Map<string, PlanStatus>();
 
-  return definition.tasks.map((task) => {
+  const plan = definition.tasks.map((task) => {
     const current = currentExecution(record, task.key);
     const waitingFor = Object.values(task.deps)
       .filter((dep) => dep.kind === 'task' && states.get(dep.key) !== 'current')
@@ -102,6 +111,79 @@ function planRecord(definition: AnyPipeline, record: FlowRecord): PlanItem[] {
 
     states.set(task.key, status);
     return { taskKey: task.key, name: task.name, status, reason, waitingFor };
+  });
+
+  if (!options.target) {
+    return plan;
+  }
+
+  const selected = new Set<string>();
+
+  for (const task of definition.tasks) {
+    const isDescendant = Object.values(task.deps).some((dep) => selected.has(dep.key));
+
+    if (task.key === options.target || (options.cascade && isDescendant)) {
+      selected.add(task.key);
+    }
+  }
+
+  return plan.map((item) => {
+    if (!selected.has(item.taskKey)) {
+      return {
+        ...item,
+        status: 'outside',
+        reason: 'Outside the selected regeneration scope',
+        waitingFor: [],
+      };
+    }
+
+    const task = definition.tasks.find((candidate) => candidate.key === item.taskKey);
+
+    if (!task) {
+      throw new Error(`Unknown task: ${item.taskKey}`);
+    }
+
+    const blockedBy = Object.values(task.deps)
+      .filter(
+        (dep) =>
+          dep.kind === 'task' &&
+          !selected.has(dep.key) &&
+          plan.find((candidate) => candidate.taskKey === dep.key)?.status !== 'current',
+      )
+      .map((dep) => dep.key);
+
+    if (blockedBy.length > 0) {
+      return {
+        ...item,
+        status: 'blocked',
+        reason: 'An upstream result is missing or stale',
+        waitingFor: blockedBy,
+      };
+    }
+
+    if (item.taskKey === options.target) {
+      return {
+        ...item,
+        status: 'forced',
+        reason: 'Selected regeneration target always executes',
+        waitingFor: [],
+      };
+    }
+
+    const waitingFor = Object.values(task.deps)
+      .filter((dep) => dep.kind === 'task' && selected.has(dep.key))
+      .map((dep) => dep.key);
+
+    if (waitingFor.length > 0) {
+      return {
+        ...item,
+        status: 'conditional',
+        reason: 'A selected upstream result may change',
+        waitingFor,
+      };
+    }
+
+    return item;
   });
 }
 
@@ -254,7 +336,11 @@ export class Flow<P extends AnyPipeline> {
   /** Read-only plan. Hypothetical inputs never update the saved flow. */
   async plan(options: PlanOptions<P> = {}) {
     const record = await this.record();
-    return planRecord(this.definition, plannedRecord(this.definition, record, options.inputs));
+    const target = options.from === undefined ? undefined : this.taskKey(options.from);
+    return planRecord(this.definition, plannedRecord(this.definition, record, options.inputs), {
+      ...(target === undefined ? {} : { target }),
+      ...(options.cascade === undefined ? {} : { cascade: options.cascade }),
+    });
   }
 
   async setInputs(inputs: Partial<Input<P>>) {

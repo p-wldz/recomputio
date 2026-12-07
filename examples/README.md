@@ -16,7 +16,7 @@ All examples use the same public fluent API as a consumer would. They import the
 | `10-cancellation`           | Pass `AbortSignal` to an async function and persist cancellation.    |
 | `11-leader-election`        | Explicit-start container with simulated external election callbacks. |
 | `12-task-context`           | Context IDs, activity updates, `step`, and cooperative cancellation. |
-| `13-hypothetical-plan`      | Preview an input patch without persisting it or running a task.      |
+| `13-hypothetical-plan`      | Preview an input patch or scoped regeneration without side effects.  |
 
 Run `npm run example -- list`, `npm run example -- <name>` or `npm run example -- all`.
 

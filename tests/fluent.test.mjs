@@ -46,6 +46,27 @@ test('planning hypothetical inputs does not persist or execute work', async () =
   await assert.rejects(flow.plan({ inputs: { unknown: 'value' } }), /Unknown input/);
 });
 
+test('regeneration planning scopes work without mutating the flow', async () => {
+  const pipeline = definition();
+  const first = await pipeline.runDetailed({ text: 'before' }, { key: 'scope' });
+  const flow = await pipeline.load(first.flowId);
+
+  const scoped = await flow.plan({ from: 'article', cascade: true });
+
+  assert.equal(scoped.find((task) => task.taskKey === 'article').status, 'forced');
+  assert.deepEqual(scoped.find((task) => task.taskKey === 'tags').waitingFor, ['article']);
+  assert.equal(scoped.find((task) => task.taskKey === 'tags').status, 'conditional');
+  assert.equal((await flow.getStatus()).id, first.runId);
+
+  await flow.setInputs({ text: 'after' });
+  const blocked = await flow.plan({ from: 'tags' });
+
+  assert.equal(blocked.find((task) => task.taskKey === 'article').status, 'outside');
+  assert.equal(blocked.find((task) => task.taskKey === 'tags').status, 'blocked');
+  assert.deepEqual(blocked.find((task) => task.taskKey === 'tags').waitingFor, ['article']);
+  await assert.rejects(flow.plan({ from: 'unknown' }), /Unknown output/);
+});
+
 test('container lifecycle, isolated standalone runtime and registry lookup', async () => {
   const pipeline = definition();
   const a = createContainer({ pipelines: { pipeline } });
