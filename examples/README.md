@@ -2,23 +2,24 @@
 
 All examples use the same public fluent API as a consumer would. They import the local source entry point so they can run before publication. In your project import from `recomputio` instead. No API keys or network calls are required.
 
-| Recipe                      | What to observe                                                        |
-| --------------------------- | ---------------------------------------------------------------------- |
-| `01-hello-world`            | Standalone pipeline with no inputs and a scalar output.                |
-| `02-inputs`                 | Required typed input and a real inferred default.                      |
-| `03-output`                 | Final projection independent of internal tasks.                        |
-| `04-incremental`            | Initial run, cache reuse, unchanged derived output, changed input.     |
-| `05-selective-regeneration` | Force one language branch; German execution ID is unchanged.           |
-| `06-field-dependencies`     | Title changes while tags depend only on content.                       |
-| `07-persistence`            | Reload saved history from a new definition and JSON adapter.           |
-| `08-live-status`            | Activity messages and waiting dependencies via a logger.               |
-| `09-container-lifecycle`    | Stopping one runtime leaves standalone execution unaffected.           |
-| `10-cancellation`           | Pass `AbortSignal` to an async function and persist cancellation.      |
-| `11-leader-election`        | Explicit-start container with simulated external election callbacks.   |
-| `12-task-context`           | Context IDs, activity updates, `step`, and cooperative cancellation.   |
-| `13-hypothetical-plan`      | Preview an input patch or scoped regeneration without side effects.    |
-| `14-task-progress`          | Persist and observe measurable task progress without fake percentages. |
-| `15-run-progress`           | Sum declared task totals; undeclared tasks contribute one unit.        |
+| Recipe                      | What to observe                                                         |
+| --------------------------- | ----------------------------------------------------------------------- |
+| `01-hello-world`            | Standalone pipeline with no inputs and a scalar output.                 |
+| `02-inputs`                 | Required typed input and a real inferred default.                       |
+| `03-output`                 | Final projection independent of internal tasks.                         |
+| `04-incremental`            | Initial run, cache reuse, unchanged derived output, changed input.      |
+| `05-selective-regeneration` | Force one language branch; German execution ID is unchanged.            |
+| `06-field-dependencies`     | Title changes while tags depend only on content.                        |
+| `07-persistence`            | Reload saved history from a new definition and JSON adapter.            |
+| `08-live-status`            | Activity messages and waiting dependencies via a logger.                |
+| `09-container-lifecycle`    | Stopping one runtime leaves standalone execution unaffected.            |
+| `10-cancellation`           | Pass `AbortSignal` to an async function and persist cancellation.       |
+| `11-leader-election`        | Explicit-start container with simulated external election callbacks.    |
+| `12-task-context`           | Context IDs, activity updates, `step`, and cooperative cancellation.    |
+| `13-hypothetical-plan`      | Preview an input patch or scoped regeneration without side effects.     |
+| `14-task-progress`          | Persist and observe measurable task progress without fake percentages.  |
+| `15-run-progress`           | Sum declared task totals; undeclared tasks contribute one unit.         |
+| `16-filtered-plan`          | Inspect selected outputs; stale unselected dependencies remain blocked. |
 
 Run `npm run example -- list`, `npm run example -- <name>` or `npm run example -- all`.
 

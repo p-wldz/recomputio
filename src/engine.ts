@@ -35,6 +35,8 @@ export interface PlanOptions<P extends AnyPipeline = AnyPipeline> {
   from?: Key<P>;
   /** Include descendants of from, checking them incrementally. */
   cascade?: boolean;
+  /** Restrict a read-only refresh plan to these task outputs. */
+  only?: readonly Key<P>[];
 }
 export type StatusObserver = (run: RunRecord) => void;
 
@@ -116,7 +118,7 @@ function resolveTask(record: FlowRecord, task: TaskDefinition) {
 function planRecord(
   definition: AnyPipeline,
   record: FlowRecord,
-  options: { target?: string; cascade?: boolean } = {},
+  options: { target?: string; cascade?: boolean; only?: readonly string[] } = {},
 ): PlanItem[] {
   const states = new Map<string, PlanStatus>();
 
@@ -147,11 +149,11 @@ function planRecord(
     return { taskKey: task.key, name: task.name, status, reason, waitingFor };
   });
 
-  if (!options.target) {
+  if (!options.target && !options.only) {
     return plan;
   }
 
-  const selected = new Set<string>();
+  const selected = new Set(options.only);
 
   for (const task of definition.tasks) {
     const isDescendant = Object.values(task.deps).some((dep) => selected.has(dep.key));
@@ -369,11 +371,25 @@ export class Flow<P extends AnyPipeline> {
 
   /** Read-only plan. Hypothetical inputs never update the saved flow. */
   async plan(options: PlanOptions<P> = {}) {
+    if (options.from !== undefined && options.only !== undefined) {
+      throw new Error('Plan options from and only cannot be combined');
+    }
+
+    if (options.only !== undefined && options.cascade !== undefined) {
+      throw new Error('Plan option cascade requires from');
+    }
+
+    if (options.only !== undefined && options.only.length === 0) {
+      throw new Error('Plan option only must include at least one task');
+    }
+
     const record = await this.record();
     const target = options.from === undefined ? undefined : this.taskKey(options.from);
+    const only = options.only?.map((key) => this.taskKey(key));
     return planRecord(this.definition, plannedRecord(this.definition, record, options.inputs), {
       ...(target === undefined ? {} : { target }),
       ...(options.cascade === undefined ? {} : { cascade: options.cascade }),
+      ...(only === undefined ? {} : { only }),
     });
   }
 

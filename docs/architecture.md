@@ -34,7 +34,7 @@ Fluent definition (typed, reusable)
 
 ## Execution and lifecycle
 
-Tasks are registered in topological order. Fingerprints include explicit task version and resolved dependency values. Refresh visits all tasks; forced regeneration selects a root and optionally descendants. Cached children use selected dependency values rather than parent's execution ID, so unchanged content stops propagation. The preview is sequential and fail-fast. Partial runs reject missing/stale ancestors. The read-only plan reports conditional descendants.
+Tasks are registered in topological order. Fingerprints include explicit task version and resolved dependency values. Refresh visits all tasks; forced regeneration selects a root and optionally descendants. Cached children use selected dependency values rather than parent's execution ID, so unchanged content stops propagation. The preview is sequential and fail-fast. Partial runs reject missing/stale ancestors. The read-only plan reports conditional descendants and can isolate selected outputs; omitted stale dependencies are reported as blocking rather than executed.
 
 The runtime tracks admitted operations, each with an AbortController. Standalone and container calls use the same engine. `pause` rejects new execution; graceful stop waits for admitted operations and cancel signals them. Cooperative checks prevent new descendants and cancelled task output commits. Persisted state remains readable. There is no forced interruption, worker queue, cross-process claim or automatic crash recovery. Convenience run calls are serialized within one binding; direct flow operations rely on optimistic revision checks. This is not sufficient for distributed leader exclusivity.
 

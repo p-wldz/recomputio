@@ -70,6 +70,32 @@ test('regeneration planning scopes work without mutating the flow', async () => 
   await assert.rejects(flow.plan({ from: 'unknown' }), /Unknown output/);
 });
 
+test('filtered plans isolate requested outputs and report stale dependencies', async () => {
+  const pipeline = definePipeline('filtered-plan', { inputs: { text: input('') } })
+    .task('summary', { dependencies: ['text'], execute: ({ text }) => text.toUpperCase() })
+    .task('words', { dependencies: ['summary'], execute: ({ summary }) => summary.split(' ') })
+    .task('audit', { dependencies: ['text'], execute: ({ text }) => text.length })
+    .build();
+  const result = await pipeline.runDetailed({ text: 'before' });
+  const flow = await pipeline.load(result.flowId);
+
+  await flow.setInputs({ text: 'after' });
+  const selected = await flow.plan({ only: ['words', 'audit'] });
+
+  assert.deepEqual(
+    selected.map(({ taskKey, status, waitingFor }) => ({ taskKey, status, waitingFor })),
+    [
+      { taskKey: 'summary', status: 'outside', waitingFor: [] },
+      { taskKey: 'words', status: 'blocked', waitingFor: ['summary'] },
+      { taskKey: 'audit', status: 'stale', waitingFor: [] },
+    ],
+  );
+  assert.equal((await flow.getStatus())?.id, result.runId);
+  await assert.rejects(flow.plan({ only: [] }), /must include at least one task/);
+  await assert.rejects(flow.plan({ from: 'summary', only: ['words'] }), /cannot be combined/);
+  await assert.rejects(flow.plan({ only: ['words'], cascade: true }), /requires from/);
+});
+
 test('task progress is persisted and published without becoming activity', async () => {
   const snapshots = [];
   const pipeline = definePipeline('progress')

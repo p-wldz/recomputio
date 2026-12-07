@@ -27,6 +27,7 @@ export async function verify() {
   const tags: string[] | undefined = await flow.get('tags');
   const output: typeof value = await flow.getOutput();
   const plan = await flow.plan({ inputs: { sources: ['next'] }, from: 'article', cascade: true });
+  await flow.plan({ only: ['article'] });
   const status: 'current' | 'missing' | 'stale' | 'conditional' | 'forced' | 'blocked' | 'outside' =
     plan[0]!.status;
   // @ts-expect-error Required input.
@@ -41,6 +42,8 @@ export async function verify() {
   await flow.plan({ inputs: { sources: 'next' } });
   // @ts-expect-error Unknown regeneration target.
   await flow.plan({ from: 'unknown' });
+  // @ts-expect-error Unknown selected output.
+  await flow.plan({ only: ['unknown'] });
   definePipeline('progress').task('count', {
     progress: { total: 2 },
     execute: async (_, ctx) => {

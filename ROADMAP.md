@@ -74,7 +74,7 @@ Use canonical dependency values and task versions in fingerprints. Refresh uncha
 
 ### CORE-04: planning and explicit policies
 
-`flow.plan({ inputs })` accepts a partial hypothetical input patch without mutation or task calls. `flow.plan({ from, cascade })` also previews the scope and ancestor requirements of selective regeneration: the target is `forced`, selected descendants are `conditional`, unavailable unselected ancestors make selected tasks `blocked`, and other tasks are `outside`. Remaining work: explicit `only` and target-output selection, contradictory-option rejection, definite reusable/executable estimates, and justified request estimates. An unchanged upstream result may still stop propagation. Keep testing plan accuracy, side-effect freedom and missing upstream state.
+`flow.plan({ inputs })` accepts a partial hypothetical input patch without mutation or task calls. `flow.plan({ from, cascade })` also previews the scope and ancestor requirements of selective regeneration: the target is `forced`, selected descendants are `conditional`, unavailable unselected ancestors make selected tasks `blocked`, and other tasks are `outside`. `flow.plan({ only })` previews selected outputs without forcing them; unselected stale dependencies block the selected task. Conflicting `from`/`only` and `only`/`cascade` options are rejected. Remaining work: definite reusable/executable estimates and justified request estimates. An unchanged upstream result may still stop propagation. Keep testing plan accuracy, side-effect freedom and missing upstream state.
 
 ### DATA-01: persisted format and runtime safety
 
