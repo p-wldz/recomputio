@@ -41,6 +41,19 @@ export async function verify() {
   await flow.plan({ inputs: { sources: 'next' } });
   // @ts-expect-error Unknown regeneration target.
   await flow.plan({ from: 'unknown' });
+  definePipeline('progress').task('count', {
+    progress: { total: 2 },
+    execute: async (_, ctx) => {
+      await ctx.progress.increment('Halfway');
+      // @ts-expect-error Progress totals must be numeric.
+      await ctx.progress.setTotal('2');
+      // @ts-expect-error Progress messages must be strings.
+      await ctx.progress.increment(1);
+      return 2;
+    },
+  });
+  // @ts-expect-error Progress totals must be numeric.
+  definePipeline('bad-progress').task('count', { progress: { total: '2' }, execute: () => 1 });
   // @ts-expect-error Async output mappers are unsupported.
   definePipeline('bad').output(async () => 1);
   return { value, text, tags, output, status };

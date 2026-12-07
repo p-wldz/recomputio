@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { definePipeline, input, createContainer } from '../dist/index.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { definePipeline, input, createContainer, jsonStorage } from '../dist/index.js';
 
 function definition() {
   return definePipeline('article', { inputs: { text: input(), title: input('Title') } })
@@ -65,6 +68,124 @@ test('regeneration planning scopes work without mutating the flow', async () => 
   assert.equal(blocked.find((task) => task.taskKey === 'tags').status, 'blocked');
   assert.deepEqual(blocked.find((task) => task.taskKey === 'tags').waitingFor, ['article']);
   await assert.rejects(flow.plan({ from: 'unknown' }), /Unknown output/);
+});
+
+test('task progress is persisted and published without becoming activity', async () => {
+  const snapshots = [];
+  const pipeline = definePipeline('progress')
+    .task('count', {
+      execute: async (_, ctx) => {
+        await ctx.progress.setTotal(2, 'Starting');
+        await ctx.progress.increment('Halfway');
+        await ctx.progress.increment('Complete');
+        return 2;
+      },
+    })
+    .build();
+  const unsubscribe = pipeline.onStatus((run) => snapshots.push(run));
+
+  try {
+    const result = await pipeline.runDetailed();
+    const flow = await pipeline.load(result.flowId);
+    const status = await flow.getStatus(result.runId);
+
+    assert.deepEqual(status?.tasks[0]?.progress, {
+      completed: 2,
+      total: 2,
+      message: 'Complete',
+    });
+    assert.equal(status?.tasks[0]?.activity, undefined);
+    assert.ok(
+      snapshots.some(
+        (run) =>
+          run.tasks[0]?.progress?.completed === 1 && run.tasks[0]?.progress?.message === 'Halfway',
+      ),
+    );
+  } finally {
+    unsubscribe();
+  }
+
+  const invalid = definePipeline('invalid-progress')
+    .task('count', {
+      execute: (_, ctx) => ctx.progress.increment(),
+    })
+    .build();
+  await assert.rejects(invalid.run(), /Progress total is not set/);
+  assert.throws(
+    () =>
+      definePipeline('invalid-progress-total').task('count', {
+        progress: { total: 0 },
+        execute: () => 1,
+      }),
+    /Invalid progress total/,
+  );
+});
+
+test('task progress survives a JSON storage reload', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'recomputio-progress-'));
+  const createProgressPipeline = (storage) =>
+    definePipeline('json-progress', { storage })
+      .task('count', {
+        progress: { total: 1 },
+        execute: async (_, ctx) => {
+          await ctx.reportProgress({ completed: 0, total: 1, message: 'Saved' });
+          await ctx.progress.increment();
+          return 1;
+        },
+      })
+      .build();
+
+  try {
+    const first = createProgressPipeline(jsonStorage(directory));
+    const result = await first.runDetailed();
+    const restored = createProgressPipeline(jsonStorage(directory));
+    const flow = await restored.loadByRun(result.runId);
+
+    assert.deepEqual((await flow.getStatus(result.runId))?.tasks[0]?.progress, {
+      completed: 1,
+      total: 1,
+      message: 'Saved',
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('run progress sums declared totals and default task weights', async () => {
+  const updates = [];
+  const pipeline = definePipeline('aggregate-progress')
+    .task('download', {
+      progress: { total: 3 },
+      execute: async (_, ctx) => {
+        for (const file of ['a', 'b', 'c']) {
+          await ctx.progress.increment(`Downloaded ${file}`);
+        }
+        return 'downloaded';
+      },
+    })
+    .task('process', {
+      dependencies: ['download'],
+      progress: { total: 4 },
+      execute: async (_, ctx) => {
+        for (const record of [1, 2, 3, 4]) {
+          await ctx.progress.increment(`Processed ${record}`);
+        }
+        return 'processed';
+      },
+    })
+    .task('save', { dependencies: ['process'], execute: () => 'saved' })
+    .build();
+
+  const result = await pipeline.runDetailed(undefined, { onStatus: (run) => updates.push(run) });
+  const run = await (await pipeline.load(result.flowId)).getStatus(result.runId);
+
+  assert.deepEqual(run?.progress, { completed: 8, total: 8 });
+  assert.ok(
+    updates.some((update) => update.progress.total === 8 && update.progress.completed === 0),
+  );
+
+  const partial = await (await pipeline.load(result.flowId)).regenerate('process');
+  assert.deepEqual(partial.progress, { completed: 4, total: 4 });
 });
 
 test('container lifecycle, isolated standalone runtime and registry lookup', async () => {

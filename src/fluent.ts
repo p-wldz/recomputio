@@ -41,6 +41,7 @@ type Name<R> = Extract<keyof R, string>;
 type Add<R, K extends string, T> = R & Record<K, Ref<Awaited<T>>>;
 type Definition<I extends Inputs, O extends Refs, P extends string> = Pipeline<InputRefs<I>, O, P>;
 type Mapper<O extends Refs, Result> = (results: Values<O>) => Result;
+type TaskOptions = { name?: string; version?: string; progress?: { total: number } };
 
 function makeRef<T>(
   key: string,
@@ -84,9 +85,7 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
     config: {
       dependencies: D;
       execute: (deps: Values<Pick<InputRefs<I> & O, D[number]>>, ctx: Context) => R;
-      name?: string;
-      version?: string;
-    },
+    } & TaskOptions,
   ): Builder<P, I, Add<O, K, R>>;
   /** Add projected or aliased dependencies using typed references. */
   task<const K extends string, const D extends Refs, R>(
@@ -94,9 +93,7 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
     config: {
       dependencies: (refs: InputRefs<I> & O) => D;
       execute: (deps: Values<D>, ctx: Context) => R;
-      name?: string;
-      version?: string;
-    },
+    } & TaskOptions,
   ): Builder<P, I, Add<O, K, R>>;
   /** Add a root task with no dependencies. */
   task<const K extends string, R>(
@@ -104,18 +101,14 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
     config: {
       dependencies?: never;
       execute: (deps: Record<never, never>, ctx: Context) => R;
-      name?: string;
-      version?: string;
-    },
+    } & TaskOptions,
   ): Builder<P, I, Add<O, K, R>>;
   task<K extends string, R>(
     key: K,
     config: {
       dependencies?: readonly string[] | ((refs: InputRefs<I> & O) => Refs);
       execute: (deps: never, ctx: Context) => R;
-      name?: string;
-      version?: string;
-    },
+    } & TaskOptions,
   ): Builder<P, I, Add<O, K, R>> {
     validKey(key);
     const refs = { ...this.inputRefs, ...this.outputs };
@@ -147,10 +140,18 @@ export class Builder<P extends string, I extends Inputs, O extends Refs = Record
     }
 
     const execute = config.execute;
+    const progressTotal = config.progress?.total;
+    if (
+      progressTotal !== undefined &&
+      (!Number.isSafeInteger(progressTotal) || progressTotal <= 0)
+    ) {
+      throw new Error(`Invalid progress total: ${progressTotal}`);
+    }
     const task: TaskDefinition = Object.freeze({
       key,
       name: config.name ?? key,
       version: config.version ?? '1',
+      ...(progressTotal === undefined ? {} : { progressTotal }),
       deps: Object.freeze({ ...dependencies }),
       execute: (values: Record<string, unknown>, ctx: Context) => execute(values as never, ctx),
     });

@@ -18,13 +18,34 @@ export interface Context {
   readonly executionId: string;
   readonly signal: AbortSignal;
   setActivity(message: string): Promise<void>;
+  /** Helpers for declaring a total once and advancing measurable progress. */
+  readonly progress: TaskProgressReporter;
+  /** Persist measurable task-local progress without changing the activity. */
+  reportProgress(progress: TaskProgress): Promise<void>;
   step<T>(name: string, execute: () => T | Promise<T>): Promise<T>;
+}
+
+export interface TaskProgress {
+  /** Number of completed measurable work units. */
+  completed: number;
+  /** Total number of measurable work units. */
+  total: number;
+  /** Optional explanation of the current measurable unit. */
+  message?: string;
+}
+
+export interface TaskProgressReporter {
+  /** Set the measurable total and initialize progress at zero. */
+  setTotal(total: number, message?: string): Promise<void>;
+  /** Advance measurable progress by one after a total has been set. */
+  increment(message?: string): Promise<void>;
 }
 
 export interface TaskDefinition {
   key: string;
   version: string;
   name: string;
+  progressTotal?: number;
   deps: Refs;
   execute: (values: Record<string, unknown>, context: Context) => unknown;
 }
@@ -45,6 +66,7 @@ export interface TaskState {
   status: TaskStatus;
   waitingFor: string[];
   activity?: string;
+  progress?: TaskProgress;
   executionId?: string;
   error?: string;
   startedAt?: string;
@@ -57,7 +79,13 @@ export interface RunRecord {
   status: 'running' | 'completed' | 'failed' | 'cancelled';
   startedAt?: string;
   finishedAt?: string;
+  progress: RunProgress;
   tasks: TaskState[];
+}
+
+export interface RunProgress {
+  completed: number;
+  total: number;
 }
 
 export interface ExecutionRecord {

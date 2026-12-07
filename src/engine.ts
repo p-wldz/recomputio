@@ -10,6 +10,7 @@ import type {
   Refs,
   RunRecord,
   TaskDefinition,
+  TaskProgress,
   Values,
 } from './types.js';
 
@@ -42,6 +43,39 @@ export const admittedRefresh = Symbol('admittedRefresh');
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 const now = () => new Date().toISOString();
+
+function validProgress(progress: TaskProgress) {
+  if (
+    !Number.isSafeInteger(progress.completed) ||
+    !Number.isSafeInteger(progress.total) ||
+    progress.completed < 0 ||
+    progress.total <= 0 ||
+    progress.completed > progress.total ||
+    (progress.message !== undefined && typeof progress.message !== 'string')
+  ) {
+    throw new Error('Invalid task progress');
+  }
+}
+
+function updateRunProgress(definition: AnyPipeline, run: RunRecord) {
+  let completed = 0;
+  let total = 0;
+
+  for (const state of run.tasks) {
+    if (state.status === 'outside') {
+      continue;
+    }
+
+    const task = definition.tasks.find((candidate) => candidate.key === state.key);
+    const taskTotal = state.progress?.total ?? task?.progressTotal ?? 1;
+    const settled = state.status === 'completed' || state.status === 'cached';
+
+    total += taskTotal;
+    completed += state.progress?.completed ?? (settled ? taskTotal : 0);
+  }
+
+  run.progress = { completed, total };
+}
 
 function currentExecution(record: FlowRecord, key: string) {
   return record.executions.find((execution) => execution.id === record.current[key]);
@@ -438,6 +472,7 @@ export class Flow<P extends AnyPipeline> {
       flowId: this.id,
       status: 'running',
       startedAt: now(),
+      progress: { completed: 0, total: 0 },
       tasks: this.definition.tasks.map((task) => ({
         key: task.key,
         name: task.name,
@@ -461,6 +496,8 @@ export class Flow<P extends AnyPipeline> {
       for (const task of run.tasks) {
         task.waitingFor = task.waitingFor.filter((key) => !settled.has(key));
       }
+
+      updateRunProgress(this.definition, run);
 
       await this.save(record);
       this.runtime?.publish(this.pipelineId, run);
@@ -502,6 +539,9 @@ export class Flow<P extends AnyPipeline> {
         state.status = 'running';
         state.startedAt = now();
         state.executionId = executionId;
+        if (task.progressTotal !== undefined) {
+          state.progress = { completed: 0, total: task.progressTotal };
+        }
         await publish();
 
         signal.throwIfAborted();
@@ -511,12 +551,51 @@ export class Flow<P extends AnyPipeline> {
           await publish();
         };
 
+        const reportProgress = async (progress: TaskProgress) => {
+          validProgress(progress);
+          state.progress = structuredClone(progress);
+          await publish();
+        };
+
+        const progress = {
+          async setTotal(total: number, message?: string) {
+            if (state.progress) {
+              throw new Error('Progress total is already set');
+            }
+
+            await reportProgress({
+              completed: 0,
+              total,
+              ...(message === undefined ? {} : { message }),
+            });
+          },
+          async increment(message?: string) {
+            const current = state.progress;
+
+            if (!current) {
+              throw new Error('Progress total is not set');
+            }
+
+            await reportProgress({
+              completed: current.completed + 1,
+              total: current.total,
+              ...(message === undefined
+                ? current.message === undefined
+                  ? {}
+                  : { message: current.message }
+                : { message }),
+            });
+          },
+        };
+
         const output = await task.execute(structuredClone(values), {
           flowId: this.id,
           runId: run.id,
           executionId,
           signal,
           setActivity,
+          progress,
+          reportProgress,
           async step(name, fn) {
             await setActivity(name);
             return await fn();
@@ -542,6 +621,9 @@ export class Flow<P extends AnyPipeline> {
         record.executions.push(execution);
         record.current[task.key] = execution.id;
         state.status = 'completed';
+        if (state.progress) {
+          state.progress.completed = state.progress.total;
+        }
         state.finishedAt = now();
         delete state.activity;
         await publish();

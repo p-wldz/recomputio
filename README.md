@@ -241,7 +241,7 @@ const report = definePipeline('report')
   .build();
 ```
 
-`getStatus(runId?)` returns persisted run/task states, including current activity, waiting dependencies, execution IDs, timestamps and errors. `container.getActiveRuns()` lists persisted running records for registered pipeline IDs (not a guarantee of live workers after crashes). Recomputio cannot infer the internals of opaque functions; use context activity methods to explain them. Independent tasks are currently executed sequentially. Async streaming and durable nonblocking run handles are planned.
+`getStatus(runId?)` returns persisted run/task states, including current activity, measurable progress, waiting dependencies, execution IDs, timestamps and errors. `container.getActiveRuns()` lists persisted running records for registered pipeline IDs (not a guarantee of live workers after crashes). Recomputio cannot infer the internals of opaque functions; use context activity and progress methods to explain them. Independent tasks are currently executed sequentially. Async streaming and durable nonblocking run handles are planned.
 
 ## Task context
 
@@ -272,6 +272,8 @@ return await callback();
 ```
 
 It preserves the callback's return type and propagates its errors. Its only purpose is better live status. For example, a UI or console logger can change from `running: summarize` to `running: Calling OpenAI` while the provider request is pending.
+
+Declare known work once with `progress: { total }` on a task, then call `await ctx.progress.increment(message?)` after each completed unit. A task without a declared total counts as one unit in the run-level total. `await ctx.progress.setTotal(total, message?)` initializes a dynamic total, while `await ctx.reportProgress({ completed, total, message? })` remains available for batches or externally supplied counters. `run.progress` sums selected task totals and their completed work; a partial regeneration excludes `outside` tasks. Both counts must be safe integers, `total` must be positive, and `completed` must be between zero and `total`. Use progress only when the task knows a real unit of work, such as processed records or downloaded files; do not invent percentages for an opaque provider request. See [`14-task-progress`](examples/recipes/14-task-progress.ts) and [`15-run-progress`](examples/recipes/15-run-progress.ts) for runnable examples.
 
 Use `step` for a single, named operation inside a longer task:
 
