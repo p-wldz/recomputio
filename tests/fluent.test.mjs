@@ -121,6 +121,76 @@ test('task progress is persisted and published without becoming activity', async
   );
 });
 
+test('task completion settles incomplete declared progress across a run', async () => {
+  const pipeline = definePipeline('progress-completion')
+    .task('download', {
+      progress: { total: 3 },
+      execute: async (_, ctx) => {
+        await ctx.progress.increment('Downloaded batch', 2);
+        return 'downloaded';
+      },
+    })
+    .task('process', {
+      dependencies: ['download'],
+      progress: { total: 4 },
+      execute: async (_, ctx) => {
+        await ctx.progress.increment('Processed batch', 3);
+        return 'processed';
+      },
+    })
+    .task('save', { dependencies: ['process'], execute: () => 'saved' })
+    .build();
+
+  const result = await pipeline.runDetailed();
+  const status = await (await pipeline.load(result.flowId)).getStatus(result.runId);
+
+  assert.deepEqual(
+    status?.tasks.map((task) => task.progress),
+    [
+      { completed: 3, total: 3, message: 'Downloaded batch' },
+      { completed: 4, total: 4, message: 'Processed batch' },
+      undefined,
+    ],
+  );
+  assert.deepEqual(status?.progress, { completed: 8, total: 8 });
+
+  const invalid = definePipeline('invalid-progress-increment')
+    .task('count', {
+      progress: { total: 1 },
+      execute: (_, ctx) => ctx.progress.increment('No work completed', 0),
+    })
+    .build();
+  await assert.rejects(invalid.run(), /Invalid progress increment: 0/);
+});
+
+test('failed tasks retain partial progress', async () => {
+  const updates = [];
+  const pipeline = definePipeline('failed-progress')
+    .task('download', {
+      progress: { total: 3 },
+      execute: async (_, ctx) => {
+        await ctx.progress.increment('Downloaded batch', 2);
+        throw new Error('Download failed');
+      },
+    })
+    .build();
+
+  await assert.rejects(
+    pipeline.runDetailed(undefined, { onStatus: (run) => updates.push(run) }),
+    /Download failed/,
+  );
+
+  const failed = updates.at(-1);
+  assert.equal(failed?.status, 'failed');
+  assert.equal(failed?.tasks[0]?.status, 'failed');
+  assert.deepEqual(failed?.tasks[0]?.progress, {
+    completed: 2,
+    total: 3,
+    message: 'Downloaded batch',
+  });
+  assert.deepEqual(failed?.progress, { completed: 2, total: 3 });
+});
+
 test('task progress survives a JSON storage reload', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'recomputio-progress-'));
   const createProgressPipeline = (storage) =>

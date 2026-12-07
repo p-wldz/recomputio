@@ -37,8 +37,8 @@ export interface TaskProgress {
 export interface TaskProgressReporter {
   /** Set the measurable total and initialize progress at zero. */
   setTotal(total: number, message?: string): Promise<void>;
-  /** Advance measurable progress by one after a total has been set. */
-  increment(message?: string): Promise<void>;
+  /** Advance measurable progress by one or more units after a total has been set. */
+  increment(message?: string, amount?: number): Promise<void>;
 }
 
 export interface TaskDefinition {

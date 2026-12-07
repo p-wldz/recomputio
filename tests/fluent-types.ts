@@ -45,10 +45,13 @@ export async function verify() {
     progress: { total: 2 },
     execute: async (_, ctx) => {
       await ctx.progress.increment('Halfway');
+      await ctx.progress.increment('Finished batch', 1);
       // @ts-expect-error Progress totals must be numeric.
       await ctx.progress.setTotal('2');
       // @ts-expect-error Progress messages must be strings.
       await ctx.progress.increment(1);
+      // @ts-expect-error Progress increments must be numeric.
+      await ctx.progress.increment('Wrong amount', '1');
       return 2;
     },
   });

@@ -569,15 +569,19 @@ export class Flow<P extends AnyPipeline> {
               ...(message === undefined ? {} : { message }),
             });
           },
-          async increment(message?: string) {
+          async increment(message?: string, amount = 1) {
             const current = state.progress;
 
             if (!current) {
               throw new Error('Progress total is not set');
             }
 
+            if (!Number.isSafeInteger(amount) || amount <= 0) {
+              throw new Error(`Invalid progress increment: ${amount}`);
+            }
+
             await reportProgress({
-              completed: current.completed + 1,
+              completed: current.completed + amount,
               total: current.total,
               ...(message === undefined
                 ? current.message === undefined

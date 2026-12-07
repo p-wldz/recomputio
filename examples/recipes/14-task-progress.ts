@@ -8,7 +8,12 @@ const pipeline = definePipeline('progress')
     execute: async (_, ctx) => {
       const records = [1, 2, 3];
       let total = 0;
-      for (const record of records) {
+      for (const record of records.slice(0, 2)) {
+        total += record;
+      }
+      await ctx.progress.increment('Counted the first batch', 2);
+
+      for (const record of records.slice(2)) {
         total += record;
         await ctx.progress.increment(`Counted ${record}`);
       }

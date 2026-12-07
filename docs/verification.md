@@ -2,13 +2,13 @@
 
 ## Verified locally
 
-Environment: Node.js 22.16.0, TypeScript 5.8.3, Linux. The compiler and Node type declarations were preinstalled.
+Environment: Node.js 22.16.0, TypeScript 5.8.3, Windows. The compiler and Node type declarations were preinstalled.
 
-Current workspace verification after RUN-01 task and run progress reporting: `npm.cmd run test:all`, `npm.cmd run check`, `npm.cmd run example:verbose`, `npm.cmd run example:persist`, and `npm.cmd run example:resume` passed on Windows. This includes 15 runtime tests, compile-time positive/negative tests, the deterministic playground, and all 15 recipes. `npm.cmd pack --dry-run` passed after access to the local npm cache and Git configuration was granted.
+Current workspace verification after RUN-01 task and run progress reporting: `npm.cmd run test:all`, `npm.cmd run check`, `npm.cmd run example:verbose`, `npm.cmd run example:persist`, and `npm.cmd run example:resume` passed on Windows. This includes 17 runtime tests, compile-time positive/negative tests, the deterministic playground, and all 15 recipes. `npm.cmd pack --dry-run` passed after access to the local npm cache and Git configuration was granted.
 
 | Check                                    | Result                                                                                                                                 |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm.cmd run check`                      | Passed: ESLint, Prettier, positive/negative TypeScript tests, 15 runtime tests, news playground, and 15 standalone recipes             |
+| `npm.cmd run check`                      | Passed: ESLint, Prettier, positive/negative TypeScript tests, 17 runtime tests, news playground, and 15 standalone recipes             |
 | `npm.cmd run example:verbose`            | Passed: prints persisted task transitions and expected simulated call counts                                                           |
 | `npm.cmd run example:persist`            | Passed: saves an original Polish tag execution ID in JSON                                                                              |
 | `npm.cmd run example:resume`             | Passed: separate Node process restores the owning flow and performs zero simulated calls                                               |
