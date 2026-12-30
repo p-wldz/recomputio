@@ -1,5 +1,29 @@
 # Verification report: 0.2.0 preview
 
+## Local run observation verification (2026-12-30)
+
+`npm.cmd run check` passed in an isolated copy of the selected PR contents:
+ESLint, Prettier, compile-time tests, build, 26 runtime tests, the deterministic
+playground, and all 18 recipes. The combined workspace also passed 27 tests,
+including one from separate release tooling work.
+Eight new runtime tests cover saved startup, admission and persistence failures,
+mapped output errors, observer isolation, flow/run scoping, cancellation, late
+watchers, and a delayed initial read racing with newer committed snapshots.
+Positive and negative type checks cover standalone/container handles, inferred
+mapped results, required inputs, watcher signals, and run IDs.
+
+`npm.cmd run example:verbose`, `npm.cmd run example:persist`,
+`npm.cmd run example:resume`, and `npm.cmd run example -- list` also passed.
+The HTTP recipe passed again after adding SSE disconnect and request-size checks:
+it exercises startup, polling, two independent streams, terminal delivery, invalid
+JSON/input, missing runs, and HTTP 413 on an oversized body. No paid providers ran.
+
+`npm.cmd pack --dry-run --cache .recomputio/npm-cache` listed the package contents.
+Its first run reported that Husky could not write `.git/config`; repeating with
+`HUSKY=0` passed without installing hooks. No package was published.
+Live multi-process events, crash recovery, durable queueing, and production HTTP
+authorization remain outside this implementation.
+
 ## Verified locally
 
 Environment: Node.js 22.16.0, TypeScript 5.8.3, Windows. The compiler and Node type declarations were preinstalled.
@@ -19,7 +43,7 @@ The multilingual playground asserted 8 initial calls, 0 unchanged, 2 for a chang
 
 ## Not verified
 
-The npm registry request failed with `EAI_AGAIN`. No dependencies were downloaded, lockfile generated, or current dependency versions checked. ESLint and Prettier are configured but could not be run. Source formatting was improved directly using TypeScript's formatter and manual edits; exact Prettier compliance is not asserted. Windows and Node.js 24 CI have not actually run. No GitHub repository or npm package has been created or published. The npm package name and trusted publisher configuration remain unverified.
+An earlier npm registry request failed with `EAI_AGAIN`. Current dependency versions and hosted Windows/Node.js 24 CI were not verified in the observation work. Local ESLint and Prettier checks passed as recorded above. No package was published by this work; npm ownership and trusted publisher configuration remain outside its verification scope.
 
 After downloading: `npm install`, `npm run format`, `npm run check`, `npm pack --dry-run`. Review and commit the generated lockfile, then switch CI to `npm ci`. Confirm npm ownership and release prerequisites before publication.
 

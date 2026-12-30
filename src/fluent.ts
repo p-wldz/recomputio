@@ -2,7 +2,16 @@ import { admittedRefresh, createEngine, type Flow } from './engine.js';
 import { fingerprint } from './fingerprint.js';
 import { Runtime, type StopOptions } from './runtime.js';
 import { memoryStorage, type StorageAdapter } from './storage.js';
-import type { Context, Pipeline, Ref, Refs, RunRecord, TaskDefinition, Values } from './types.js';
+import type {
+  Context,
+  Pipeline,
+  Ref,
+  Refs,
+  RunHandle,
+  RunRecord,
+  TaskDefinition,
+  Values,
+} from './types.js';
 
 export interface Input<T, Optional extends boolean = false> {
   readonly optional: Optional;
@@ -240,6 +249,11 @@ export class RunnablePipeline<P extends string, I extends Inputs, O extends Refs
     return this.binding().runDetailed(...args);
   }
 
+  /** Return a handle after the initial run status is saved; execution continues locally. */
+  startRun(...args: Args<I>) {
+    return this.binding().startRun(...args);
+  }
+
   /** Persist a flow without executing its tasks. */
   create(...args: Args<I>) {
     return this.binding().create(...args);
@@ -411,6 +425,45 @@ export class BoundPipeline<P extends string, I extends Inputs, O extends Refs, R
 
   /** Return results together with persistent IDs and execution statistics. */
   runDetailed(...[raw, options]: Args<I>) {
+    return this.executeDetailed(raw, options);
+  }
+
+  /** Return after initial status persistence. Serialized work waits for earlier runs before starting. */
+  async startRun(...[raw, options]: Args<I>): Promise<RunHandle<R>> {
+    let started!: (run: RunRecord) => void;
+    let failed!: (error: unknown) => void;
+    const startup = new Promise<RunRecord>((resolve, reject) => {
+      started = resolve;
+      failed = reject;
+    });
+    const completion = this.executeDetailed(raw, {
+      ...options,
+      onStatus: (run) => {
+        started(run);
+        return options?.onStatus?.(run);
+      },
+    }).then((result) => result.results);
+    // Background errors stay observable through wait(), without an unhandled rejection.
+    void completion.catch(failed);
+    const initial = await startup;
+    const flow = await this.load(initial.flowId);
+    return {
+      flowId: initial.flowId,
+      runId: initial.id,
+      wait: () => completion,
+      getStatus: async () => {
+        const status = await flow.getStatus(initial.id);
+        if (!status) {
+          throw new Error('Run not found');
+        }
+        return status;
+      },
+      onStatus: (observer) => flow.onStatus(observer, { runId: initial.id }),
+      watch: (watchOptions) => flow.watch(initial.id, watchOptions),
+    };
+  }
+
+  private executeDetailed(raw: InputValues<I> | undefined, options: RunOptions | undefined) {
     // Serialize keyed convenience runs in this binding; distributed claims are a roadmap item.
     return this.runtime.execute((signal) =>
       this.serialized(async () => {

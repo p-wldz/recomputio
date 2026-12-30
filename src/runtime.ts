@@ -11,7 +11,9 @@ export class Runtime {
   private state: 'idle' | 'running' | 'paused' | 'stopping' | 'stopped' | 'disposed' = 'idle';
   private readonly active = new Map<Promise<unknown>, AbortController>();
   private stopping?: Promise<void>;
-  private readonly observers = new Set<(pipelineId: string, run: RunRecord) => void>();
+  private readonly observers = new Set<
+    (pipelineId: string, run: RunRecord, revision: number) => void
+  >();
 
   constructor(
     readonly storage: StorageAdapter,
@@ -92,18 +94,20 @@ export class Runtime {
   }
 
   /** Subscribe to committed status snapshots; returns a cleanup function. */
-  onStatus(observer: (pipelineId: string, run: RunRecord) => void) {
+  onStatus(observer: (pipelineId: string, run: RunRecord, revision: number) => void) {
     this.observers.add(observer);
     return () => {
       this.observers.delete(observer);
     };
   }
 
-  publish(pipelineId: string, run: RunRecord) {
+  publish(pipelineId: string, run: RunRecord, revision: number) {
     for (const observer of this.observers) {
       try {
         // Async observers are not awaited; rejected promises are isolated as well.
-        void Promise.resolve(observer(pipelineId, structuredClone(run))).catch(() => undefined);
+        void Promise.resolve(observer(pipelineId, structuredClone(run), revision)).catch(
+          () => undefined,
+        );
       } catch {
         // Observability must not change execution outcomes.
       }
