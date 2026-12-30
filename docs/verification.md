@@ -24,6 +24,19 @@ Its first run reported that Husky could not write `.git/config`; repeating with
 Live multi-process events, crash recovery, durable queueing, and production HTTP
 authorization remain outside this implementation.
 
+## REL-01 release tooling verification (2026-12-30)
+
+The release branch is isolated from concurrent application changes. Dependencies
+were installed successfully with npm ci on Windows, Node.js 22.16.0 and npm 10.9.2.
+The isolated release branch passed npm run check (19 runtime tests and 16 recipes)
+and npm run test:package. The original workspace also passed check, test:all, build, installed-package checks,
+and verbose/persist/resume examples. Release guard regression tests cover pending
+changesets, missing notes and mismatched lockfile versions. Changesets generated
+0.3.0 and its changelog in an isolated copy without consuming the working changesets.
+
+Hosted CI, npm ownership, protected environments, trusted publishing and actual
+publication remain unverified. See [the release guide](releasing.md).
+
 ## Verified locally
 
 Environment: Node.js 22.16.0, TypeScript 5.8.3, Windows. The compiler and Node type declarations were preinstalled.
@@ -43,8 +56,6 @@ The multilingual playground asserted 8 initial calls, 0 unchanged, 2 for a chang
 
 ## Not verified
 
-An earlier npm registry request failed with `EAI_AGAIN`. Current dependency versions and hosted Windows/Node.js 24 CI were not verified in the observation work. Local ESLint and Prettier checks passed as recorded above. No package was published by this work; npm ownership and trusted publisher configuration remain outside its verification scope.
-
-After downloading: `npm install`, `npm run format`, `npm run check`, `npm pack --dry-run`. Review and commit the generated lockfile, then switch CI to `npm ci`. Confirm npm ownership and release prerequisites before publication.
+The tracked lockfile is installed with npm ci. Local lint and formatting tools are available. Hosted Windows/Linux CI and npm ownership remain unverified; configure the owner-managed prerequisites in the release guide before publishing.
 
 The prototype remains sequential and local. Heavy features are explicitly scoped in ROADMAP.md. The legacy reference API remains for compatibility and regression fixtures; new code should use the fluent API. The example storage directory is versioned separately to avoid reusing old demonstration task IDs.

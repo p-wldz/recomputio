@@ -158,6 +158,12 @@ Record usage supplied by provider adapters, never estimate billing as exact. Inc
 
 ## Release gate (REL-01)
 
+Implemented locally: Changesets version PR workflow, changelog baseline, npm metadata,
+Windows/Linux CI configuration, installed-tarball runtime/declaration checks, and
+manual OIDC publication gated by CI and an `npm` environment. See
+`docs/releasing.md` for the process. Owner setup, registry ownership, first
+publication, and hosted CI execution remain unverified; REL-01 is not complete.
+
 - Confirm exact npm name and scope ownership; choose a distinct name if unavailable.
 - Verify current supported Node.js and TypeScript versions and compatible dependency versions. Do not upgrade Node major versions without approval.
 - Install dependencies, generate and commit the lockfile, use `npm ci` in CI, run lint/format/type/runtime/playground checks and pack inspection on Windows and Linux.

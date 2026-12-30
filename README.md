@@ -415,7 +415,7 @@ npm run test:all
 npm pack --dry-run
 ```
 
-The repository includes strict TypeScript, ESLint, Prettier, Changesets, CI for Windows/Linux, and a manually dispatched npm publishing workflow. Before publishing, confirm npm name availability, ownership, trusted publishing configuration, dependency versions and lockfile. The npm registry was unavailable during this bootstrap, so exact lint/format and registry checks remain outstanding. See [verification](docs/verification.md).
+The repository includes strict TypeScript, ESLint, Prettier, Changesets release PRs, Windows/Linux CI, and manually dispatched npm publishing through a protected environment. Run `npm run changeset` for public changes; the version PR generates [CHANGELOG.md](CHANGELOG.md). `npm run test:package` verifies the installed tarball and its inferred declarations. See the [release guide](docs/releasing.md) for owner setup, first publication, and the release process, and [verification](docs/verification.md) for actual results.
 
 Codex reads [AGENTS.md](AGENTS.md). Claude Code shares the same instructions through [CLAUDE.md](CLAUDE.md). The detailed [roadmap](ROADMAP.md), [specification](docs/specification.md), [architecture](docs/architecture.md) and [agent workflow](docs/agent-workflow.md) are the implementation contract for future work.
 
