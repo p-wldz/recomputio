@@ -5,6 +5,18 @@
   "description": "Type-safe persistent incremental execution for TypeScript",
   "type": "module",
   "license": "MIT",
+  "homepage": "https://github.com/p-wldz/recomputio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/p-wldz/recomputio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/p-wldz/recomputio/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "engines": {
     "node": ">=22.16.0"
   },
@@ -12,7 +24,9 @@
     "dist",
     "README.md",
     "LICENSE",
+    "CHANGELOG.md",
     "docs/api.md",
+    "docs/releasing.md",
     "ROADMAP.md",
     "docs/verification.md"
   ],
@@ -34,7 +48,12 @@
     "format:check": "prettier --check .",
     "prepare": "husky",
     "check": "npm run lint && npm run format:check && npm run test:all",
-    "release": "npm run build && changeset publish",
+    "changeset": "changeset",
+    "version:packages": "changeset version && npm install --package-lock-only --ignore-scripts && prettier --write CHANGELOG.md package.json",
+    "release:check": "node scripts/check-release.mjs",
+    "release": "npm run release:check && npm publish --provenance",
+    "prepublishOnly": "npm run release:check && npm run check && npm run test:package",
+    "test:package": "npm run build && node scripts/check-package.mjs",
     "prepack": "npm run build",
     "example:build": "tsc -p tsconfig.examples.json",
     "example:news": "npm run example:build && node .example-build/examples/playground.js",

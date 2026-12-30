@@ -3,19 +3,27 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  id-token: write
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
 jobs:
-  publish:
+  verify:
     if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: verify
     runs-on: ubuntu-latest
     environment: npm
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-      - run: npm install
-      - run: npm install -g npm@11
-      - run: npm run check
-      - run: npm publish --access public --provenance
+          node-version: 22.16.0
+          package-manager-cache: false
+      # OIDC needs npm 11.5.1+; do not configure an empty NODE_AUTH_TOKEN.
+      - run: npm install --global npm@11.5.1
+      - run: npm ci
+      - run: npm run release
