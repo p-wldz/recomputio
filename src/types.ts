@@ -83,6 +83,20 @@ export interface RunRecord {
   tasks: TaskState[];
 }
 
+/** A locally executing run whose initial status has already been saved. */
+export interface RunHandle<T> {
+  readonly flowId: string;
+  readonly runId: string;
+  /** Resolve the inferred mapped output, or reject with the execution/projection error. */
+  wait(): Promise<T>;
+  /** Read this run's persisted status, independently of later runs. */
+  getStatus(): Promise<RunRecord>;
+  /** Observe future local snapshots; returns unsubscribe. */
+  onStatus(observer: (run: RunRecord) => void): () => void;
+  /** Read saved status and local updates; abort stops watching, not execution. */
+  watch(options?: { signal?: AbortSignal }): AsyncGenerator<RunRecord>;
+}
+
 export interface RunProgress {
   completed: number;
   total: number;

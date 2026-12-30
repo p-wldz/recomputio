@@ -241,7 +241,23 @@ const report = definePipeline('report')
   .build();
 ```
 
-`getStatus(runId?)` returns persisted run/task states, including current activity, measurable progress, waiting dependencies, execution IDs, timestamps and errors. `container.getActiveRuns()` lists persisted running records for registered pipeline IDs (not a guarantee of live workers after crashes). Recomputio cannot infer the internals of opaque functions; use context activity and progress methods to explain them. Independent tasks are currently executed sequentially. Async streaming and durable nonblocking run handles are planned.
+`getStatus(runId?)` returns persisted run/task states, including current activity, measurable progress, waiting dependencies, execution IDs, timestamps and errors. `container.getActiveRuns()` lists persisted running records for registered pipeline IDs (not a guarantee of live workers after crashes). Recomputio cannot infer the internals of opaque functions; use context activity and progress methods to explain them. Independent tasks are currently executed sequentially.
+
+For an API that returns before execution finishes, use a run handle:
+
+```ts
+const run = await article.startRun({ sources: ['A'] }, { key: 'news-123' });
+// The first run record is saved before these IDs become available.
+console.log(run.flowId, run.runId);
+for await (const status of run.watch()) {
+  console.log(status.status, status.progress);
+}
+const result = await run.wait(); // The inferred final output.
+```
+
+Another handler can call `article.loadByRun(runId)` and then `flow.getStatus(runId)` or `flow.watch(runId, { signal })`. Subscribe at container, pipeline, flow (`flow.onStatus(callback, { runId? })`), or handle scope (`run.onStatus(callback)`). Callbacks observe future updates; streams start from saved status and end at completion, failure, cancellation, or watcher abort. Aborting a watcher does not cancel execution. Slow stream consumers receive coalesced snapshots rather than an unbounded event queue. Notifications stay within the same runtime; storage lookup works separately, but cross-process notifications and recovery remain planned.
+
+Run `npm run example:api` for a loopback HTTP server with `POST /runs`, `GET /runs/:id`, and `GET /runs/:id/events` (SSE). See [the HTTP example guide](examples/README.md#http-api) for requests and limits.
 
 ## Task context
 
@@ -302,38 +318,41 @@ This table documents the implemented fluent API. Proposed APIs appear only in th
 
 ### Runnable pipeline / container-bound pipeline
 
-| Method                                   | Description                                                             |
-| ---------------------------------------- | ----------------------------------------------------------------------- |
-| `run(inputs?, options?)`                 | Execute and return inferred final output.                               |
-| `runDetailed(inputs?, options?)`         | Return `{ results, flowId, runId, stats }`.                             |
-| `create(inputs?, options?)`              | Create flow without executing; rejects an existing business key.        |
-| `load(flowId)`                           | Load current flow by ID.                                                |
-| `loadByKey(key)`                         | Load business-keyed flow.                                               |
-| `loadByExecution(executionId)`           | Load owning flow of any saved task execution.                           |
-| `loadByRun(runId)`                       | Load owning flow of a run.                                              |
-| `onStatus(callback)`                     | Subscribe locally; returns unsubscribe.                                 |
-| `start()`, `stop(options?)`, `dispose()` | Standalone lifecycle only; use container lifecycle for bound pipelines. |
+| Method                                   | Description                                                                               |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `run(inputs?, options?)`                 | Execute and return inferred final output.                                                 |
+| `runDetailed(inputs?, options?)`         | Return `{ results, flowId, runId, stats }`.                                               |
+| `startRun(inputs?, options?)`            | Return a persisted-startup handle with IDs, `wait`, `getStatus`, `onStatus`, and `watch`. |
+| `create(inputs?, options?)`              | Create flow without executing; rejects an existing business key.                          |
+| `load(flowId)`                           | Load current flow by ID.                                                                  |
+| `loadByKey(key)`                         | Load business-keyed flow.                                                                 |
+| `loadByExecution(executionId)`           | Load owning flow of any saved task execution.                                             |
+| `loadByRun(runId)`                       | Load owning flow of a run.                                                                |
+| `onStatus(callback)`                     | Subscribe locally; returns unsubscribe.                                                   |
+| `start()`, `stop(options?)`, `dispose()` | Standalone lifecycle only; use container lifecycle for bound pipelines.                   |
 
 `inputs` is required in TypeScript if any input is required. `run` options: `key?: string`, `onStatus?: (run: RunRecord) => void`. `create` accepts the same options shape but does not emit task status.
 
 ### Flow
 
-| Method                                      | Description                                         |
-| ------------------------------------------- | --------------------------------------------------- |
-| `id`, `pipelineId`                          | Stable persisted identifiers.                       |
-| `setInputs(partialInputs)`                  | Persist partial input updates without executing.    |
-| `plan({ inputs?, from?, cascade?, only? })` | Read-only freshness or selected-output plan.        |
-| `refresh(options?)`                         | Execute outdated/missing tasks; returns run record. |
-| `regenerate(task, options?)`                | Force one task; optional incremental cascade.       |
-| `get(task)`                                 | Last saved typed result or `undefined`.             |
-| `getFresh(task)`                            | Checked current result or `undefined`.              |
-| `getResults()`                              | Partial last-known result map.                      |
-| `requireResults()`                          | Complete fresh task map or error.                   |
-| `getOutput()`                               | Complete fresh mapped result or error.              |
-| `getHistory(task)`                          | Typed immutable execution history snapshots.        |
-| `requireExecution(task)`                    | Current saved execution or error (may be stale).    |
-| `getExecution(task, executionId)`           | Historical execution or `undefined`.                |
-| `getStatus(runId?)`                         | Latest or specified persisted run record.           |
+| Method                                      | Description                                                          |
+| ------------------------------------------- | -------------------------------------------------------------------- |
+| `id`, `pipelineId`                          | Stable persisted identifiers.                                        |
+| `setInputs(partialInputs)`                  | Persist partial input updates without executing.                     |
+| `plan({ inputs?, from?, cascade?, only? })` | Read-only freshness or selected-output plan.                         |
+| `refresh(options?)`                         | Execute outdated/missing tasks; returns run record.                  |
+| `regenerate(task, options?)`                | Force one task; optional incremental cascade.                        |
+| `get(task)`                                 | Last saved typed result or `undefined`.                              |
+| `getFresh(task)`                            | Checked current result or `undefined`.                               |
+| `getResults()`                              | Partial last-known result map.                                       |
+| `requireResults()`                          | Complete fresh task map or error.                                    |
+| `getOutput()`                               | Complete fresh mapped result or error.                               |
+| `getHistory(task)`                          | Typed immutable execution history snapshots.                         |
+| `requireExecution(task)`                    | Current saved execution or error (may be stale).                     |
+| `getExecution(task, executionId)`           | Historical execution or `undefined`.                                 |
+| `getStatus(runId?)`                         | Latest or specified persisted run record.                            |
+| `onStatus(callback, { runId? }?)`           | Observe future local flow/run snapshots; returns unsubscribe.        |
+| `watch(runId, { signal? }?)`                | Stream saved status and local updates until terminal state or abort. |
 
 `refresh` options: `onStatus`. `regenerate` options: `cascade`, `onStatus`.
 

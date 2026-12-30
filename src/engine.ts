@@ -421,6 +421,79 @@ export class Flow<P extends AnyPipeline> {
     return runId ? record.runs.find((run) => run.id === runId) : record.runs.at(-1);
   }
 
+  /** Observe future committed snapshots in this runtime; optionally restrict to one run. */
+  onStatus(observer: StatusObserver, options: { runId?: string } = {}) {
+    if (!this.runtime) {
+      throw new Error('Status subscriptions require a runtime');
+    }
+    return this.runtime.onStatus((pipelineId, run) => {
+      if (
+        pipelineId === this.pipelineId &&
+        run.flowId === this.id &&
+        (options.runId === undefined || run.id === options.runId)
+      ) {
+        return observer(run);
+      }
+    });
+  }
+
+  /** Stream saved status then local updates until terminal state or abort. Slow readers coalesce updates. */
+  async *watch(runId: string, options: { signal?: AbortSignal } = {}): AsyncGenerator<RunRecord> {
+    if (options.signal?.aborted) {
+      return;
+    }
+    if (!this.runtime) {
+      throw new Error('Status subscriptions require a runtime');
+    }
+
+    let revision = -1;
+    let pending: RunRecord | undefined;
+    let wake: (() => void) | undefined;
+    const accept = (run: RunRecord, nextRevision: number) => {
+      if (nextRevision > revision) {
+        revision = nextRevision;
+        pending = run;
+        wake?.();
+      }
+    };
+    // Subscribe before reading; revisions prevent a delayed read from replacing a newer update.
+    const unsubscribe = this.runtime.onStatus((pipelineId, run, nextRevision) => {
+      if (pipelineId === this.pipelineId && run.flowId === this.id && run.id === runId) {
+        accept(run, nextRevision);
+      }
+    });
+    const abort = () => wake?.();
+    options.signal?.addEventListener('abort', abort, { once: true });
+
+    try {
+      const record = await this.record();
+      const initial = record.runs.find((run) => run.id === runId);
+      if (!initial) {
+        throw new Error('Run not found');
+      }
+      accept(initial, record.revision);
+
+      while (!options.signal?.aborted) {
+        if (!pending) {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          wake = undefined;
+          continue;
+        }
+        const snapshot = pending;
+        pending = undefined;
+        yield snapshot;
+        if (snapshot.status !== 'running') {
+          return;
+        }
+      }
+    } finally {
+      unsubscribe();
+      options.signal?.removeEventListener('abort', abort);
+    }
+  }
+
   [admittedRefresh](signal: AbortSignal, notify?: StatusObserver) {
     return this.execute(undefined, false, notify, signal);
   }
@@ -516,7 +589,7 @@ export class Flow<P extends AnyPipeline> {
       updateRunProgress(this.definition, run);
 
       await this.save(record);
-      this.runtime?.publish(this.pipelineId, run);
+      this.runtime?.publish(this.pipelineId, run, record.revision);
 
       try {
         void Promise.resolve(notify?.(structuredClone(run))).catch(() => undefined);

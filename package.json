@@ -56,6 +56,7 @@
     "test:package": "npm run build && node scripts/check-package.mjs",
     "prepack": "npm run build",
     "example:build": "tsc -p tsconfig.examples.json",
+    "example:api": "npm run example:build && node .example-build/examples/http-api.js --serve",
     "example:news": "npm run example:build && node .example-build/examples/playground.js",
     "example:verbose": "npm run example:news -- --verbose",
     "example:persist": "npm run example:news -- --persist --verbose",

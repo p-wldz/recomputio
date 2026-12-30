@@ -8,6 +8,7 @@ export type {
   Pipeline,
   Values,
   RunRecord,
+  RunHandle,
   ExecutionRecord,
   Context,
   TaskProgress,
