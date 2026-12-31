@@ -5,15 +5,6 @@ a maintainer dispatches **Release** on `main`. Publication is not enabled merely
 by opening or merging an ordinary pull request. The package is still a development
 preview; release tooling does not resolve the runtime/storage limitations in the roadmap.
 
-## Compared with Clipforge
-
-The adjacent Clipforge repository uses Release Please, Conventional Commits,
-tag-triggered npm publishing, GitHub Packages, and portable application archives.
-Recomputio already has Changesets and pending feature notes, so it retains that
-single source for versions and changelog entries. It does not need application
-archives or a second package registry. Conventional Commits remain the commit
-convention, but release notes and version bumps come from Changesets.
-
 ## Everyday changes
 
 1. Run `npm run changeset` for a public change, select the version bump, and write
