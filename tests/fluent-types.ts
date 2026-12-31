@@ -1,4 +1,4 @@
-import { createContainer, definePipeline, input } from '../src/index.js';
+import { createContainer, definePipeline, input, type PlanWork } from '../src/index.js';
 
 const news = definePipeline('news', {
   inputs: { sources: input<string[]>(), language: input('en') },
@@ -53,6 +53,9 @@ export async function verify() {
   await flow.plan({ only: ['article'] });
   const status: 'current' | 'missing' | 'stale' | 'conditional' | 'forced' | 'blocked' | 'outside' =
     plan[0]!.status;
+  const work: PlanWork = plan[0]!.work;
+  // @ts-expect-error Plan work is a closed public union.
+  const invalidWork: PlanWork = 'unknown';
   // @ts-expect-error Required input.
   await news.run();
   // @ts-expect-error Wrong input.
@@ -85,7 +88,7 @@ export async function verify() {
   definePipeline('bad-progress').task('count', { progress: { total: '2' }, execute: () => 1 });
   // @ts-expect-error Async output mappers are unsupported.
   definePipeline('bad').output(async () => 1);
-  return { value, text, tags, output, status, mapped, greeting, incorrect };
+  return { value, text, tags, output, status, work, invalidWork, mapped, greeting, incorrect };
 }
 
 export async function verifyRegistry(id: string) {

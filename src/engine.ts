@@ -21,10 +21,12 @@ type Key<P extends AnyPipeline> = Extract<keyof Output<P>, string>;
 type TypedExecution<T> = Omit<ExecutionRecord, 'output'> & { output: T };
 export type PlanStatus =
   'current' | 'missing' | 'stale' | 'conditional' | 'forced' | 'blocked' | 'outside';
+export type PlanWork = 'execute' | 'reuse' | 'conditional' | 'blocked' | 'outside';
 export interface PlanItem {
   taskKey: string;
   name: string;
   status: PlanStatus;
+  work: PlanWork;
   reason: string;
   waitingFor: string[];
 }
@@ -45,6 +47,23 @@ export const admittedRefresh = Symbol('admittedRefresh');
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 const now = () => new Date().toISOString();
+
+function planWork(status: PlanStatus): PlanWork {
+  switch (status) {
+    case 'current':
+      return 'reuse';
+    case 'missing':
+    case 'stale':
+    case 'forced':
+      return 'execute';
+    case 'conditional':
+      return 'conditional';
+    case 'blocked':
+      return 'blocked';
+    case 'outside':
+      return 'outside';
+  }
+}
 
 function validProgress(progress: TaskProgress) {
   if (
@@ -146,7 +165,14 @@ function planRecord(
     }
 
     states.set(task.key, status);
-    return { taskKey: task.key, name: task.name, status, reason, waitingFor };
+    return {
+      taskKey: task.key,
+      name: task.name,
+      status,
+      work: planWork(status),
+      reason,
+      waitingFor,
+    };
   });
 
   if (!options.target && !options.only) {
@@ -168,6 +194,7 @@ function planRecord(
       return {
         ...item,
         status: 'outside',
+        work: 'outside',
         reason: 'Outside the selected regeneration scope',
         waitingFor: [],
       };
@@ -192,6 +219,7 @@ function planRecord(
       return {
         ...item,
         status: 'blocked',
+        work: 'blocked',
         reason: 'An upstream result is missing or stale',
         waitingFor: blockedBy,
       };
@@ -201,6 +229,7 @@ function planRecord(
       return {
         ...item,
         status: 'forced',
+        work: 'execute',
         reason: 'Selected regeneration target always executes',
         waitingFor: [],
       };
@@ -214,6 +243,7 @@ function planRecord(
       return {
         ...item,
         status: 'conditional',
+        work: 'conditional',
         reason: 'A selected upstream result may change',
         waitingFor,
       };
