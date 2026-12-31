@@ -57,11 +57,12 @@ review the diff. This changes files but does not publish or commit them.
 - Keep `repository.url` aligned with the actual public repository for provenance.
   The workflow uses Node 22.16.0 and npm 11.5.1; no Node major upgrade is required.
 
-The workflow does not create Git tags or GitHub Releases. After successful npm
-publication, a maintainer may create `v<version>` and a GitHub Release from the
-published commit using that version's changelog entry. A failed publication must
-not be announced as a successful release. Retry a transient failure only after
-checking the npm version; prepare a new changeset if the version already exists.
+After successful npm publication, the workflow creates `v<version>` and a
+GitHub Release from the published commit with generated release notes. The
+GitHub Release step runs only after npm publication succeeds. A failed
+publication must not be announced as a successful release. Retry a transient
+failure only after checking the npm version; prepare a new changeset if the
+version already exists.
 
 ## Local verification
 

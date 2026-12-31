@@ -2,7 +2,7 @@ name: Release
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: npm-release
   cancel-in-progress: false
@@ -27,3 +27,12 @@ jobs:
       - run: npm install --global npm@11.5.1
       - run: npm ci
       - run: npm run release
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")
+          gh release create "v${version}" \
+            --target "${GITHUB_SHA}" \
+            --title "recomputio ${version}" \
+            --generate-notes
