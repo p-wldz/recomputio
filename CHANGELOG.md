@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+### Minor Changes
+
+- f19a0c7: Add read-only plans filtered to selected task outputs.
+- feff6ed: Add startRun handles with inferred output, saved startup IDs, persisted status reads,
+  scoped callbacks, and abortable status streams. Add flow/run subscriptions and a
+  local HTTP example with separate startup, polling, and SSE endpoints.
+- 9e1a3e8: Add batched task-progress increments and settle declared task progress when execution completes.
+
+### Patch Changes
+
+- 2c34888: Include the changelog and npm repository metadata, and verify installed package
+  exports and inferred declarations before publication.
+
 User-facing changes are collected in `.changeset/*.md`. The release PR updates
 this file and the package version together. No npm release has been verified yet.
 
