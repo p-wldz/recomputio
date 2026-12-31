@@ -2,9 +2,15 @@
 
 **Define once. Persist everything. Recompute only what changed.**
 
-A TypeScript-first, persistent incremental execution engine for long-lived derived data. Define asynchronous or synchronous tasks, compose their dependencies, and let Recomputio reuse unchanged results. It works with AI providers, data processing, reporting, translations, and ordinary JavaScript functions.
+Recomputio is a TypeScript engine for building reliable, cost-aware workflows from ordinary JavaScript functions. It remembers the work your pipeline has already completed, detects which inputs actually changed, and reruns only the affected tasks.
 
-> Development preview (0.2.0). Local execution only. The package has not been published yet. See [ROADMAP.md](ROADMAP.md) for production-readiness work and [verification](docs/verification.md) for actual test results.
+That means faster iteration, lower AI and infrastructure costs, and a clear execution history you can inspect or resume later. Use it for AI content generation, document enrichment, reports, translations, data processing, and other workflows where the output is built from multiple dependent steps.
+
+```bash
+npm install recomputio
+```
+
+> Recomputio 0.3.0 is an early development release. The core execution, persistence, planning, and fluent TypeScript API are available now; see [ROADMAP.md](ROADMAP.md) for the current scope and [verification](docs/verification.md) for test results.
 
 ## Contents
 
@@ -25,7 +31,7 @@ A TypeScript-first, persistent incremental execution engine for long-lived deriv
 
 ## Quick start
 
-Node.js 22.16+ and TypeScript are recommended. Once the package is published, install with `npm install recomputio`. Until then, clone/download this repository and build it locally. `npm pack` creates a tarball that can be installed in another project.
+Node.js 22.16+ and TypeScript are recommended. Install the package with `npm install recomputio`. To work from source, clone/download this repository and build it locally. `npm pack` creates a tarball that can be installed in another project.
 
 ```ts
 import { definePipeline } from 'recomputio';
