@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+### Minor Changes
+
+- 62d5de2: Expose typed `work` estimates on read-only plan items so consumers can distinguish reusable, executable, conditional, blocked and outside tasks without parsing reason text.
+
 ## 0.3.0
 
 ### Minor Changes
