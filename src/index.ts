@@ -1,6 +1,6 @@
 export { createPipeline } from './pipeline.js';
 export { createEngine, Flow } from './engine.js';
-export type { PlanItem, PlanOptions, PlanStatus } from './engine.js';
+export type { PlanItem, PlanOptions, PlanStatus, PlanWork } from './engine.js';
 export { memoryStorage, jsonStorage } from './storage.js';
 export type { StorageAdapter } from './storage.js';
 export type {

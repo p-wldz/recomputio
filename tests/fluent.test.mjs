@@ -40,10 +40,18 @@ test('planning hypothetical inputs does not persist or execute work', async () =
   const first = await pipeline.runDetailed({ text: 'before' }, { key: 'plan' });
   const flow = await pipeline.load(first.flowId);
 
+  const currentPlan = await flow.plan();
+  assert.equal(
+    currentPlan.every((task) => task.work === 'reuse'),
+    true,
+  );
+
   const plan = await flow.plan({ inputs: { text: 'after' } });
 
   assert.equal(plan.find((task) => task.taskKey === 'article').status, 'stale');
+  assert.equal(plan.find((task) => task.taskKey === 'article').work, 'execute');
   assert.equal(plan.find((task) => task.taskKey === 'tags').status, 'conditional');
+  assert.equal(plan.find((task) => task.taskKey === 'tags').work, 'conditional');
   assert.deepEqual(await flow.getOutput(), { title: 'Title', tags: ['before'] });
   assert.equal((await flow.getStatus()).id, first.runId);
   await assert.rejects(flow.plan({ inputs: { unknown: 'value' } }), /Unknown input/);
@@ -57,6 +65,7 @@ test('regeneration planning scopes work without mutating the flow', async () => 
   const scoped = await flow.plan({ from: 'article', cascade: true });
 
   assert.equal(scoped.find((task) => task.taskKey === 'article').status, 'forced');
+  assert.equal(scoped.find((task) => task.taskKey === 'article').work, 'execute');
   assert.deepEqual(scoped.find((task) => task.taskKey === 'tags').waitingFor, ['article']);
   assert.equal(scoped.find((task) => task.taskKey === 'tags').status, 'conditional');
   assert.equal((await flow.getStatus()).id, first.runId);
@@ -65,7 +74,9 @@ test('regeneration planning scopes work without mutating the flow', async () => 
   const blocked = await flow.plan({ from: 'tags' });
 
   assert.equal(blocked.find((task) => task.taskKey === 'article').status, 'outside');
+  assert.equal(blocked.find((task) => task.taskKey === 'article').work, 'outside');
   assert.equal(blocked.find((task) => task.taskKey === 'tags').status, 'blocked');
+  assert.equal(blocked.find((task) => task.taskKey === 'tags').work, 'blocked');
   assert.deepEqual(blocked.find((task) => task.taskKey === 'tags').waitingFor, ['article']);
   await assert.rejects(flow.plan({ from: 'unknown' }), /Unknown output/);
 });
@@ -83,11 +94,16 @@ test('filtered plans isolate requested outputs and report stale dependencies', a
   const selected = await flow.plan({ only: ['words', 'audit'] });
 
   assert.deepEqual(
-    selected.map(({ taskKey, status, waitingFor }) => ({ taskKey, status, waitingFor })),
+    selected.map(({ taskKey, status, work, waitingFor }) => ({
+      taskKey,
+      status,
+      work,
+      waitingFor,
+    })),
     [
-      { taskKey: 'summary', status: 'outside', waitingFor: [] },
-      { taskKey: 'words', status: 'blocked', waitingFor: ['summary'] },
-      { taskKey: 'audit', status: 'stale', waitingFor: [] },
+      { taskKey: 'summary', status: 'outside', work: 'outside', waitingFor: [] },
+      { taskKey: 'words', status: 'blocked', work: 'blocked', waitingFor: ['summary'] },
+      { taskKey: 'audit', status: 'stale', work: 'execute', waitingFor: [] },
     ],
   );
   assert.equal((await flow.getStatus())?.id, result.runId);
