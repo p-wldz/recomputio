@@ -174,6 +174,9 @@ non-retryable or exhausted failure is permanent. Failure history and the last
 error remain queryable. Heartbeats let a later process recover stale running
 tasks, while queued cancellation is durable and running cancellation is
 cooperative through `AbortSignal`. Results and completion events are idempotent.
+Tasks may name completed task IDs in `dependsOn`; those prerequisites are
+enforced by atomic claiming. The runner waits for a due retry, and
+`runner.cancel()` stops its current cooperative execution loop.
 
 ```ts
 import { definePipeline, input, jsonStorage } from 'recomputio';

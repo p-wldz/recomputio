@@ -26,6 +26,7 @@ export interface OrchestrationTask {
   status: OrchestrationTaskStatus;
   retryable: boolean;
   maxAttempts: number;
+  dependsOn: string[];
   attempts: number;
   retryAfter?: string | undefined;
   lastError?: TaskFailure | undefined;
@@ -51,6 +52,7 @@ export interface CreateTaskInput {
   key: string;
   retryable?: boolean;
   maxAttempts?: number;
+  dependsOn?: readonly string[];
 }
 
 export interface OrchestrationAdapter {
@@ -73,6 +75,7 @@ export interface OrchestrationAdapter {
   persistEvent(event: Omit<DurableEvent, 'createdAt'> & { createdAt?: string }): Promise<void>;
   listEvents(jobId: string): Promise<DurableEvent[]>;
   completeTask(taskId: string, result: unknown): Promise<OrchestrationTask>;
+  nextRetryAt(): Promise<Date | undefined>;
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -122,6 +125,26 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
     tasks.set(value.id, clone(value));
     return clone(value);
   };
+  const refreshJob = (jobId: string) => {
+    const job = jobs.get(jobId);
+    const values = [...tasks.values()].filter((value) => value.jobId === jobId);
+    if (!job || values.length === 0) return;
+    const terminal = values.every((value) =>
+      ['completed', 'failed', 'cancelled'].includes(value.status),
+    );
+    if (terminal) {
+      job.status =
+        job.cancellationRequested || values.some((value) => value.status === 'cancelled')
+          ? 'cancelled'
+          : values.some((value) => value.status === 'failed')
+            ? 'failed'
+            : 'completed';
+    } else if (values.some((value) => value.status === 'running' || value.status === 'retrying')) {
+      job.status = 'running';
+    }
+    job.updatedAt = timestamp();
+    jobs.set(job.id, clone(job));
+  };
   const persistEvent = async (input: Omit<DurableEvent, 'createdAt'> & { createdAt?: string }) => {
     if (!events.has(input.id)) {
       events.set(input.id, clone({ ...input, createdAt: input.createdAt ?? timestamp() }));
@@ -150,6 +173,17 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
         if (!jobs.has(jobId)) {
           throw new Error(`Job not found: ${jobId}`);
         }
+        const suppliedIds = new Set(inputs.map((input) => input.id).filter(Boolean));
+        for (const input of inputs) {
+          for (const dependencyId of input.dependsOn ?? []) {
+            if (
+              (!tasks.has(dependencyId) || tasks.get(dependencyId)?.jobId !== jobId) &&
+              !suppliedIds.has(dependencyId)
+            ) {
+              throw new Error(`Unknown task dependency: ${dependencyId}`);
+            }
+          }
+        }
         const now = timestamp();
         const result = inputs.map((input) => {
           const maxAttempts = input.maxAttempts ?? 1;
@@ -161,6 +195,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
             status: 'queued',
             retryable: input.retryable ?? true,
             maxAttempts,
+            dependsOn: [...(input.dependsOn ?? [])],
             attempts: 0,
             failureHistory: [],
             cancellationRequested: false,
@@ -173,6 +208,14 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
           tasks.set(value.id, clone(value));
           return value;
         });
+        const ids = new Set([...tasks.keys(), ...result.map((value) => value.id)]);
+        for (const value of result) {
+          for (const dependencyId of value.dependsOn) {
+            if (!ids.has(dependencyId)) {
+              throw new Error(`Unknown task dependency: ${dependencyId}`);
+            }
+          }
+        }
         return clone(result);
       }),
     claimNextRunnable: (now = new Date()) =>
@@ -183,6 +226,9 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
             (value.status === 'queued' || value.status === 'retrying') &&
             !value.cancellationRequested &&
             !job?.cancellationRequested &&
+            value.dependsOn.every(
+              (dependencyId) => tasks.get(dependencyId)?.status === 'completed',
+            ) &&
             (!value.retryAfter || value.retryAfter <= timestamp(now))
           );
         });
@@ -193,6 +239,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
         candidate.attempts += 1;
         candidate.heartbeatAt = timestamp(now);
         jobs.get(candidate.jobId)!.status = 'running';
+        refreshJob(candidate.jobId);
         return save(candidate);
       }),
     updateTaskStatus: (id, status, details) =>
@@ -205,6 +252,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
           value.failureHistory.push(clone(details.error));
         }
         if (status !== 'running') value.heartbeatAt = undefined;
+        refreshJob(value.jobId);
         return save(value);
       }),
     updateHeartbeat: (id, at = new Date()) =>
@@ -232,6 +280,13 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
         const taskValue = task(id);
         taskValue.lastError = clone(value);
         taskValue.failureHistory.push(clone(value));
+        await persistEvent({
+          id: eventId('failure', id, value.attempt),
+          jobId: taskValue.jobId,
+          taskId: id,
+          type: 'task.failed',
+          payload: clone(value),
+        });
         return save(taskValue);
       }),
     requestCancellation: ({ jobId, taskId }) =>
@@ -241,6 +296,14 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
           value.cancellationRequested = true;
           if (value.status === 'queued' || value.status === 'retrying') value.status = 'cancelled';
           save(value);
+          refreshJob(value.jobId);
+          await persistEvent({
+            id: eventId('cancelled', value.id, value.attempts),
+            jobId: value.jobId,
+            taskId: value.id,
+            type: 'task.cancelled',
+            payload: { attempt: value.attempts },
+          });
         } else {
           const job = jobs.get(jobId);
           if (!job) throw new Error(`Job not found: ${jobId}`);
@@ -253,9 +316,17 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
                 value.status = 'cancelled';
               }
               save(value);
+              await persistEvent({
+                id: eventId('cancelled', value.id, value.attempts),
+                jobId: value.jobId,
+                taskId: value.id,
+                type: 'task.cancelled',
+                payload: { attempt: value.attempts },
+              });
             }
           }
           jobs.set(job.id, clone(job));
+          refreshJob(job.id);
         }
       }),
     recoverStaleRunningTasks: (olderThan) =>
@@ -272,6 +343,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
           value.status = canRetry && value.retryable ? 'retrying' : 'failed';
           value.heartbeatAt = undefined;
           const recovered = save(value);
+          refreshJob(value.jobId);
           result.push(recovered);
           await persistEvent({
             id: eventId('recovery', value.id, value.attempts),
@@ -290,6 +362,14 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
     persistEvent,
     listEvents: async (jobId) =>
       clone([...events.values()].filter((value) => value.jobId === jobId)),
+    nextRetryAt: async () => {
+      const values = [...tasks.values()]
+        .filter((value) => value.status === 'retrying' && value.retryAfter)
+        .map((value) => new Date(value.retryAfter!));
+      return values.length
+        ? new Date(Math.min(...values.map((value) => value.getTime())))
+        : undefined;
+    },
     completeTask: (id, result) =>
       serialized(async () => {
         const value = task(id);
@@ -298,6 +378,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
         value.status = 'completed';
         value.heartbeatAt = undefined;
         const saved = save(value);
+        refreshJob(value.jobId);
         await persistEvent({
           id: eventId('completed', id, value.attempts),
           jobId: value.jobId,
@@ -331,6 +412,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       status: row.status as OrchestrationTaskStatus,
       retryable: Boolean(row.retryable),
       maxAttempts: Number(row.max_attempts),
+      dependsOn: parse<string[]>(String(row.depends_on ?? '[]')),
       attempts: Number(row.attempts),
       retryAfter: row.retry_after as string | undefined,
       lastError: row.last_error ? parse<TaskFailure>(String(row.last_error)) : undefined,
@@ -343,12 +425,26 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       updatedAt: String(row.updated_at),
     };
   };
-  const ready = database.exec(`
+  const ready = (async () => {
+    await database.exec(`
     CREATE TABLE IF NOT EXISTS recomputio_jobs (id TEXT PRIMARY KEY, status TEXT NOT NULL, cancellation_requested INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS recomputio_tasks (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES recomputio_jobs(id), task_key TEXT NOT NULL, status TEXT NOT NULL, retryable INTEGER NOT NULL, max_attempts INTEGER NOT NULL, attempts INTEGER NOT NULL, retry_after TEXT, last_error TEXT, failure_history TEXT NOT NULL, heartbeat_at TEXT, cancelled INTEGER NOT NULL, result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS recomputio_tasks (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES recomputio_jobs(id), task_key TEXT NOT NULL, status TEXT NOT NULL, retryable INTEGER NOT NULL, max_attempts INTEGER NOT NULL, attempts INTEGER NOT NULL, depends_on TEXT NOT NULL, retry_after TEXT, last_error TEXT, failure_history TEXT NOT NULL, heartbeat_at TEXT, cancelled INTEGER NOT NULL, result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS recomputio_tasks_runnable ON recomputio_tasks(status, retry_after);
     CREATE TABLE IF NOT EXISTS recomputio_events (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, task_id TEXT, type TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
-  `);
+    `);
+    const columns = await database.all<{ name: string }>('PRAGMA table_info(recomputio_tasks)');
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has('retryable')) {
+      await database.run(
+        'ALTER TABLE recomputio_tasks ADD COLUMN retryable INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+    if (!names.has('depends_on')) {
+      await database.run(
+        "ALTER TABLE recomputio_tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'",
+      );
+    }
+  })();
   const getTask = async (id: string) => (
     await ready,
     readTask(
@@ -357,6 +453,35 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       ]),
     )
   );
+  const refreshJob = async (jobId: string) => {
+    const job = await database.get<Record<string, unknown>>(
+      'SELECT * FROM recomputio_jobs WHERE id = ?',
+      [jobId],
+    );
+    const values = await database.all<Record<string, unknown>>(
+      'SELECT status FROM recomputio_tasks WHERE job_id = ?',
+      [jobId],
+    );
+    if (!job || values.length === 0) return;
+    const statuses = values.map((value) => String(value.status));
+    const terminal = statuses.every((status) =>
+      ['completed', 'failed', 'cancelled'].includes(status),
+    );
+    const status = terminal
+      ? Number(job.cancellation_requested) || statuses.includes('cancelled')
+        ? 'cancelled'
+        : statuses.includes('failed')
+          ? 'failed'
+          : 'completed'
+      : statuses.some((value) => value === 'running' || value === 'retrying')
+        ? 'running'
+        : String(job.status);
+    await database.run('UPDATE recomputio_jobs SET status = ?, updated_at = ? WHERE id = ?', [
+      status,
+      timestamp(),
+      jobId,
+    ]);
+  };
   return {
     async createJob(input = {}) {
       await ready;
@@ -381,6 +506,17 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       await ready;
       const now = timestamp();
       const result: OrchestrationTask[] = [];
+      const suppliedIds = new Set(inputs.map((input) => input.id).filter(Boolean));
+      for (const input of inputs) {
+        for (const dependencyId of input.dependsOn ?? []) {
+          if (suppliedIds.has(dependencyId)) continue;
+          const dependency = await database.get<{ id: string }>(
+            'SELECT id FROM recomputio_tasks WHERE id = ? AND job_id = ?',
+            [dependencyId, jobId],
+          );
+          if (!dependency) throw new Error(`Unknown task dependency: ${dependencyId}`);
+        }
+      }
       for (const input of inputs) {
         const max = input.maxAttempts ?? 1;
         validateAttempts(max);
@@ -391,6 +527,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
           status: 'queued',
           retryable: input.retryable ?? true,
           maxAttempts: max,
+          dependsOn: [...(input.dependsOn ?? [])],
           attempts: 0,
           failureHistory: [],
           cancellationRequested: false,
@@ -398,7 +535,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
           updatedAt: now,
         };
         await database.run(
-          'INSERT INTO recomputio_tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO recomputio_tasks (id, job_id, task_key, status, retryable, max_attempts, attempts, depends_on, retry_after, last_error, failure_history, heartbeat_at, cancelled, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             value.id,
             jobId,
@@ -407,6 +544,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
             value.retryable ? 1 : 0,
             max,
             0,
+            json(value.dependsOn),
             null,
             null,
             json([]),
@@ -425,7 +563,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       await ready;
       return database.transaction(async () => {
         const row = await database.get<Record<string, unknown>>(
-          "SELECT t.* FROM recomputio_tasks t JOIN recomputio_jobs j ON j.id = t.job_id WHERE t.status IN ('queued', 'retrying') AND t.cancelled = 0 AND j.cancellation_requested = 0 AND (t.retry_after IS NULL OR t.retry_after <= ?) ORDER BY t.created_at, t.id LIMIT 1",
+          "SELECT t.* FROM recomputio_tasks t JOIN recomputio_jobs j ON j.id = t.job_id WHERE t.status IN ('queued', 'retrying') AND t.cancelled = 0 AND j.cancellation_requested = 0 AND NOT EXISTS (SELECT 1 FROM json_each(t.depends_on) dependency JOIN recomputio_tasks prerequisite ON prerequisite.id = dependency.value WHERE prerequisite.status != 'completed') AND (t.retry_after IS NULL OR t.retry_after <= ?) ORDER BY t.created_at, t.id LIMIT 1",
           [timestamp(at)],
         );
         if (!row) return undefined;
@@ -439,6 +577,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
           "UPDATE recomputio_jobs SET status = 'running', updated_at = ? WHERE id = ?",
           [now, String(row.job_id)],
         );
+        await refreshJob(String(row.job_id));
         return getTask(id);
       });
     },
@@ -458,6 +597,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       );
       const value = await getTask(id);
       if (!value) throw new Error(`Task not found: ${id}`);
+      await refreshJob(value.jobId);
       return value;
     },
     async updateHeartbeat(id, at = new Date()) {
@@ -487,6 +627,14 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       );
       const result = await getTask(id);
       if (!result) throw new Error(`Task not found: ${id}`);
+      await refreshJob(result.jobId);
+      await this.persistEvent({
+        id: eventId('failure', id, value.attempt),
+        jobId: result.jobId,
+        taskId: id,
+        type: 'task.failed',
+        payload: value,
+      });
       return result;
     },
     async requestCancellation({ jobId, taskId }) {
@@ -507,6 +655,14 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
             [timestamp(), jobId],
           );
         });
+      await refreshJob(jobId);
+      await this.persistEvent({
+        id: `cancellation:${jobId}:${taskId ?? 'job'}`,
+        jobId,
+        ...(taskId ? { taskId } : {}),
+        type: 'task.cancel.requested',
+        payload: { taskId },
+      });
     },
     async recoverStaleRunningTasks(olderThan) {
       await ready;
@@ -518,7 +674,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       for (const row of rows) {
         const value = readTask(row)!;
         const status =
-          !value.cancellationRequested && value.attempts < value.maxAttempts
+          !value.cancellationRequested && value.retryable && value.attempts < value.maxAttempts
             ? 'retrying'
             : 'failed';
         await database.run(
@@ -526,6 +682,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
           [status, timestamp(), value.id],
         );
         result.push((await getTask(value.id))!);
+        await refreshJob(value.jobId);
         await this.persistEvent({
           id: eventId('recovery', value.id, value.attempts),
           jobId: value.jobId,
@@ -592,6 +749,13 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
         createdAt: String(row.created_at),
       }));
     },
+    async nextRetryAt() {
+      await ready;
+      const row = await database.get<{ retry_after?: string }>(
+        "SELECT MIN(retry_after) AS retry_after FROM recomputio_tasks WHERE status = 'retrying' AND retry_after IS NOT NULL",
+      );
+      return row?.retry_after ? new Date(row.retry_after) : undefined;
+    },
     async completeTask(id, result) {
       await ready;
       const value = await getTask(id);
@@ -602,6 +766,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
         [json(result), timestamp(), id],
       );
       const saved = (await getTask(id))!;
+      await refreshJob(saved.jobId);
       await this.persistEvent({
         id: eventId('completed', id, saved.attempts),
         jobId: saved.jobId,
@@ -624,14 +789,22 @@ export interface OrchestrationTaskContext {
 export interface OrchestrationRunnerOptions {
   heartbeatIntervalMs?: number;
   recoveryAgeMs?: number;
+  retryPollIntervalMs?: number;
 }
 
 /** Runs exactly one claimed task at a time; retries are always bounded by maxAttempts. */
 export class SequentialRunner {
+  private controller: AbortController | undefined;
+
   constructor(
     private readonly adapter: OrchestrationAdapter,
     private readonly options: OrchestrationRunnerOptions = {},
   ) {}
+
+  /** Request cooperative cancellation of the currently running task and runner loop. */
+  cancel() {
+    this.controller?.abort();
+  }
 
   async run(
     executors: Readonly<
@@ -640,67 +813,93 @@ export class SequentialRunner {
   ): Promise<void> {
     const heartbeatIntervalMs = this.options.heartbeatIntervalMs ?? 10_000;
     const recoveryAgeMs = this.options.recoveryAgeMs ?? heartbeatIntervalMs * 3;
-    await this.adapter.recoverStaleRunningTasks(new Date(Date.now() - recoveryAgeMs));
+    const retryPollIntervalMs = this.options.retryPollIntervalMs ?? 250;
     const controller = new AbortController();
-    while (!controller.signal.aborted) {
-      const task = await this.adapter.claimNextRunnable();
-      if (!task) return;
-      const execute = executors[task.key];
-      if (!execute) {
-        await this.adapter.recordTaskFailure(task.id, {
-          attempt: task.attempts,
-          message: `No executor for task: ${task.key}`,
-          retryable: false,
-          occurredAt: timestamp(),
-        });
-        await this.adapter.updateTaskStatus(task.id, 'failed');
-        continue;
-      }
-      const heartbeat = async () => this.adapter.updateHeartbeat(task.id);
-      const timer = setInterval(() => {
-        void this.adapter.getTask(task.id).then((current) => {
-          if (current?.cancellationRequested) {
-            controller.abort();
-          }
-        });
-        void heartbeat();
-      }, heartbeatIntervalMs);
-      try {
-        const result = await execute({
-          task,
-          signal: controller.signal,
-          heartbeat,
-          reportProgress: (progress) => this.adapter.recordTaskProgress(task.id, progress),
-        });
-        const current = await this.adapter.getTask(task.id);
-        if (controller.signal.aborted || current?.cancellationRequested) {
-          await this.adapter.updateTaskStatus(task.id, 'cancelled');
-        } else {
-          await this.adapter.completeTask(task.id, result);
-        }
-      } catch (error) {
-        const current = await this.adapter.getTask(task.id);
-        if (controller.signal.aborted || current?.cancellationRequested) {
-          await this.adapter.updateTaskStatus(task.id, 'cancelled');
+    if (this.controller) {
+      throw new Error('Runner is already running');
+    }
+    this.controller = controller;
+    try {
+      await this.adapter.recoverStaleRunningTasks(new Date(Date.now() - recoveryAgeMs));
+      while (!controller.signal.aborted) {
+        const task = await this.adapter.claimNextRunnable();
+        if (!task) {
+          const nextRetry = await this.adapter.nextRetryAt();
+          if (!nextRetry) return;
+          const remaining = nextRetry.getTime() - Date.now();
+          const delay = remaining > 0 ? remaining : retryPollIntervalMs;
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, delay);
+            controller.signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
+          });
           continue;
         }
-        const value = failure(error, task.attempts);
-        await this.adapter.recordTaskFailure(task.id, value);
-        const retry =
-          task.retryable &&
-          value.retryable &&
-          current &&
-          current.attempts < current.maxAttempts &&
-          !current.cancellationRequested;
-        const retryAfter = (error as { retryAfter?: Date }).retryAfter;
-        await this.adapter.updateTaskStatus(
-          task.id,
-          retry ? 'retrying' : 'failed',
-          retry && retryAfter ? { retryAfter } : undefined,
-        );
-      } finally {
-        clearInterval(timer);
+        const execute = executors[task.key];
+        if (!execute) {
+          await this.adapter.recordTaskFailure(task.id, {
+            attempt: task.attempts,
+            message: `No executor for task: ${task.key}`,
+            retryable: false,
+            occurredAt: timestamp(),
+          });
+          await this.adapter.updateTaskStatus(task.id, 'failed');
+          continue;
+        }
+        const heartbeat = async () => this.adapter.updateHeartbeat(task.id);
+        const timer = setInterval(() => {
+          void this.adapter.getTask(task.id).then((current) => {
+            if (current?.cancellationRequested) {
+              controller.abort();
+            }
+          });
+          void heartbeat();
+        }, heartbeatIntervalMs);
+        try {
+          const result = await execute({
+            task,
+            signal: controller.signal,
+            heartbeat,
+            reportProgress: (progress) => this.adapter.recordTaskProgress(task.id, progress),
+          });
+          const current = await this.adapter.getTask(task.id);
+          if (controller.signal.aborted || current?.cancellationRequested) {
+            await this.adapter.updateTaskStatus(task.id, 'cancelled');
+          } else {
+            await this.adapter.completeTask(task.id, result);
+          }
+        } catch (error) {
+          const current = await this.adapter.getTask(task.id);
+          if (controller.signal.aborted || current?.cancellationRequested) {
+            await this.adapter.updateTaskStatus(task.id, 'cancelled');
+            continue;
+          }
+          const value = failure(error, task.attempts);
+          await this.adapter.recordTaskFailure(task.id, value);
+          const retry =
+            task.retryable &&
+            value.retryable &&
+            current &&
+            current.attempts < current.maxAttempts &&
+            !current.cancellationRequested;
+          const retryAfter = (error as { retryAfter?: Date }).retryAfter;
+          await this.adapter.updateTaskStatus(
+            task.id,
+            retry ? 'retrying' : 'failed',
+            retry && retryAfter ? { retryAfter } : undefined,
+          );
+        } finally {
+          clearInterval(timer);
+        }
       }
+    } finally {
+      this.controller = undefined;
     }
   }
 }

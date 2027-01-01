@@ -65,7 +65,8 @@ The prototype remains sequential and local. Heavy features are explicitly scoped
 The new memory-adapter tests cover atomic duplicate-claim prevention, explicit
 retryability and bounded attempts, retry-after scheduling, durable failure
 history, stale recovery events, queued and running cooperative cancellation,
-and idempotent result/completion-event persistence. `npm.cmd run test:all`,
+dependency gating, job lifecycle status, a real in-memory SQLite database, and
+idempotent result/completion-event persistence. `npm.cmd run test:all`,
 `npm.cmd run format:check`, `npm.cmd run lint`, and `npm.cmd run typecheck`
 passed. The injected-client SQLite adapter was typechecked but not exercised
 against a live SQLite driver because Recomputio intentionally has no bundled

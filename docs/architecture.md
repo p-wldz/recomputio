@@ -53,7 +53,10 @@ runnable task, sends cooperative cancellation through an `AbortSignal`, and
 uses bounded `maxAttempts` plus `retryAfter`. A heartbeat older than the
 recovery threshold is recovered as retryable work when attempts remain, or as
 permanent failure otherwise. Completion writes are idempotent and durable
-events use stable IDs, but external provider calls are not exactly-once.
+events use stable IDs. Task dependencies are stored as IDs and checked during
+claiming; the runner waits until a future retry is due. Job status is derived
+from terminal task state. `runner.cancel()` is cooperative, and external
+provider calls are not exactly-once.
 
 Adapters return detached records and compare expected revisions on save. The prototype stores one aggregate per flow, including run/task snapshots and execution history. JSON uses temporary files and rename, with a queue per adapter instance; it is not a multi-process or crash-durable database. Business-key lookup and historical lookup currently scan records. Future drivers require indexed lookup, atomic unique claims, explicit format upgrades and transactional append/current-pointer commits. History is immutable during normal execution; retention/deletion policies remain open.
 

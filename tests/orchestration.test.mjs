@@ -1,7 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { SequentialRunner, memoryOrchestrationAdapter } from '../dist/index.js';
+import { DatabaseSync } from 'node:sqlite';
+
+import {
+  SequentialRunner,
+  memoryOrchestrationAdapter,
+  sqliteOrchestrationAdapter,
+} from '../dist/index.js';
+
+function sqliteClient(database) {
+  return {
+    async exec(sql) {
+      database.exec(sql);
+    },
+    async run(sql, parameters = []) {
+      database.prepare(sql).run(...parameters);
+    },
+    async get(sql, parameters = []) {
+      return database.prepare(sql).get(...parameters);
+    },
+    async all(sql, parameters = []) {
+      return database.prepare(sql).all(...parameters);
+    },
+    async transaction(operation) {
+      database.exec('BEGIN');
+      try {
+        const result = await operation();
+        database.exec('COMMIT');
+        return result;
+      } catch (error) {
+        database.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
 
 test('claims are atomic and retry policy is bounded', async () => {
   const adapter = memoryOrchestrationAdapter();
@@ -56,6 +90,76 @@ test('retryable failures run again and completion is idempotent', async () => {
   );
 });
 
+test('non-retryable failures stop immediately and persist failure events', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_non_retryable' });
+  await adapter.createTasks(job.id, [
+    { id: 'task_non_retryable', key: 'work', retryable: false, maxAttempts: 3 },
+  ]);
+  let calls = 0;
+  await new SequentialRunner(adapter).run({
+    work: () => {
+      calls += 1;
+      const error = new Error('permanent');
+      error.retryable = true;
+      throw error;
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal((await adapter.getTask('task_non_retryable'))?.status, 'failed');
+  assert.equal((await adapter.getJob(job.id))?.status, 'failed');
+  assert.equal(
+    (await adapter.listEvents(job.id)).filter((event) => event.type === 'task.failed').length,
+    1,
+  );
+});
+
+test('retryAfter prevents early claims and dependencies gate runnable work', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_schedule' });
+  await adapter.createTasks(job.id, [
+    { id: 'task_first', key: 'first' },
+    { id: 'task_second', key: 'second', dependsOn: ['task_first'] },
+  ]);
+  const first = await adapter.claimNextRunnable();
+  assert.equal(first?.id, 'task_first');
+  assert.equal((await adapter.claimNextRunnable())?.id, undefined);
+  await adapter.completeTask('task_first', 1);
+  const second = await adapter.claimNextRunnable();
+  assert.equal(second?.id, 'task_second');
+
+  await adapter.updateTaskStatus('task_second', 'retrying', {
+    retryAfter: new Date(Date.now() + 50),
+  });
+  assert.equal(await adapter.claimNextRunnable(), undefined);
+  assert.ok((await adapter.nextRetryAt()) instanceof Date);
+  assert.equal((await adapter.claimNextRunnable(new Date(Date.now() + 100)))?.id, 'task_second');
+});
+
+test('runner waits for retryAfter before executing a retry', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_retry_after_runner' });
+  await adapter.createTasks(job.id, [
+    { id: 'task_retry_after_runner', key: 'work', maxAttempts: 2 },
+  ]);
+  let calls = 0;
+  const started = Date.now();
+  await new SequentialRunner(adapter, { heartbeatIntervalMs: 5 }).run({
+    work: () => {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error('backoff');
+        error.retryable = true;
+        error.retryAfter = new Date(Date.now() + 30);
+        throw error;
+      }
+      return 'done';
+    },
+  });
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - started >= 20);
+});
+
 test('queued cancellation survives a later runner start', async () => {
   const adapter = memoryOrchestrationAdapter();
   const job = await adapter.createJob({ id: 'job_cancel' });
@@ -87,4 +191,37 @@ test('stale running tasks recover and running cancellation reaches the executor'
   await adapter.requestCancellation({ jobId: cancelJob.id, taskId: 'task_running_cancel' });
   await running;
   assert.equal((await adapter.getTask('task_running_cancel'))?.status, 'cancelled');
+});
+
+test('SQLite adapter persists state across adapter instances', async () => {
+  const database = new DatabaseSync(':memory:');
+  const client = sqliteClient(database);
+  const first = sqliteOrchestrationAdapter(client);
+  const job = await first.createJob({ id: 'job_sqlite' });
+  await first.createTasks(job.id, [{ id: 'task_sqlite', key: 'work', maxAttempts: 2 }]);
+  const claimed = await first.claimNextRunnable(new Date('2020-01-01T00:00:00.000Z'));
+  assert.equal(claimed?.id, 'task_sqlite');
+
+  const restarted = sqliteOrchestrationAdapter(client);
+  const recovered = await restarted.recoverStaleRunningTasks(new Date('2020-01-02T00:00:00.000Z'));
+  assert.equal(recovered[0].status, 'retrying');
+  await restarted.completeTask('task_sqlite', { ok: true });
+  assert.equal((await restarted.getJob(job.id))?.status, 'completed');
+  assert.equal((await restarted.getTask('task_sqlite'))?.result.ok, true);
+  database.close();
+});
+
+test('runner.cancel cooperatively stops the active task', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_runner_cancel' });
+  await adapter.createTasks(job.id, [{ id: 'task_runner_cancel', key: 'wait' }]);
+  const runner = new SequentialRunner(adapter, { heartbeatIntervalMs: 5 });
+  const running = runner.run({
+    wait: ({ signal }) =>
+      new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true })),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  runner.cancel();
+  await running;
+  assert.equal((await adapter.getTask('task_runner_cancel'))?.status, 'cancelled');
 });
