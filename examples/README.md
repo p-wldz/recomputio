@@ -22,6 +22,7 @@ All examples use the same public fluent API as a consumer would. They import the
 | `16-filtered-plan`          | Inspect selected outputs; stale unselected dependencies remain blocked.  |
 | `17-run-watch`              | Saved run IDs, inferred wait result, and independent flow subscriptions. |
 | `18-http-api`               | Real loopback HTTP startup, polling, two SSE clients, and validation.    |
+| `19-sqlite-orchestration`   | Injected SQLite client, sequential tasks, durable events, and reopen.    |
 
 Run `npm run example -- list`, `npm run example -- <name>` or `npm run example -- all`.
 

@@ -10,8 +10,6 @@ That means faster iteration, lower AI and infrastructure costs, and a clear exec
 npm install recomputio
 ```
 
-> Recomputio 0.3.0 is an early development release. The core execution, persistence, planning, and fluent TypeScript API are available now; see [ROADMAP.md](ROADMAP.md) for the current scope and [verification](docs/verification.md) for test results.
-
 ## Contents
 
 - [Quick start](#quick-start)
@@ -177,6 +175,15 @@ cooperative through `AbortSignal`. Results and completion events are idempotent.
 Tasks may name completed task IDs in `dependsOn`; those prerequisites are
 enforced by atomic claiming. The runner waits for a due retry, and
 `runner.cancel()` stops its current cooperative execution loop.
+
+The SQLite adapter receives an existing client through the small `SqliteClient`
+contract (`exec`, `run`, `get`, `all`, and `transaction`). It initializes only
+its own namespaced tables and never closes the client. This keeps the embedding
+application's database canonical while Recomputio supplies optional execution
+coordination and caching. The adapter works with Node.js 22.16+'s built-in
+`node:sqlite`; other SQLite clients can be used through the same contract. See
+the [SQLite orchestration recipe](examples/recipes/19-sqlite-orchestration.ts)
+for a complete file-backed example.
 
 ```ts
 import { definePipeline, input, jsonStorage } from 'recomputio';
@@ -386,23 +393,26 @@ This table documents the implemented fluent API. Proposed APIs appear only in th
 
 ### Container and context
 
-| Method / property                                      | Description                                                     |
-| ------------------------------------------------------ | --------------------------------------------------------------- |
-| `createContainer({ pipelines, storage?, autoStart? })` | Bind independent managed runtime.                               |
-| `container.pipelines.<key>`                            | Inferred typed pipeline binding.                                |
-| `container.loadFlow(id)`                               | Resolve registered flow; narrow by `pipelineId`.                |
-| `container.loadByExecution(id)`, `.loadByRun(id)`      | Resolve owning registered flow.                                 |
-| `container.status`                                     | `idle`, `running`, `paused`, `stopping`, `stopped`, `disposed`. |
-| `container.start()`, `.pause()`, `.resume()`           | Admission lifecycle.                                            |
-| `container.stop(options?)`, `.dispose()`               | Graceful/cooperative cancellation and shutdown.                 |
-| `container.onStatus(callback)`                         | Observe all local pipelines.                                    |
-| `container.getActiveRuns()`                            | Persisted running records for registered pipelines.             |
-| `ctx.flowId`, `ctx.runId`, `ctx.executionId`           | Execution context identifiers.                                  |
-| `ctx.signal`                                           | Cooperative cancellation signal.                                |
-| `ctx.setActivity(message)`                             | Persist current human-readable activity. Await it.              |
-| `ctx.step(name, fn)`                                   | Set activity and execute a typed sync/async callback.           |
-| `memoryStorage()`, `jsonStorage(directory)`            | Built-in adapters.                                              |
-| `consoleLogger(write?)`                                | Status observer that prints transitions only.                   |
+| Method / property                                      | Description                                                                |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `createContainer({ pipelines, storage?, autoStart? })` | Bind independent managed runtime.                                          |
+| `container.pipelines.<key>`                            | Inferred typed pipeline binding.                                           |
+| `container.loadFlow(id)`                               | Resolve registered flow; narrow by `pipelineId`.                           |
+| `container.loadByExecution(id)`, `.loadByRun(id)`      | Resolve owning registered flow.                                            |
+| `container.status`                                     | `idle`, `running`, `paused`, `stopping`, `stopped`, `disposed`.            |
+| `container.start()`, `.pause()`, `.resume()`           | Admission lifecycle.                                                       |
+| `container.stop(options?)`, `.dispose()`               | Graceful/cooperative cancellation and shutdown.                            |
+| `container.onStatus(callback)`                         | Observe all local pipelines.                                               |
+| `container.getActiveRuns()`                            | Persisted running records for registered pipelines.                        |
+| `ctx.flowId`, `ctx.runId`, `ctx.executionId`           | Execution context identifiers.                                             |
+| `ctx.signal`                                           | Cooperative cancellation signal.                                           |
+| `ctx.setActivity(message)`                             | Persist current human-readable activity. Await it.                         |
+| `ctx.step(name, fn)`                                   | Set activity and execute a typed sync/async callback.                      |
+| `memoryStorage()`, `jsonStorage(directory)`            | Built-in adapters.                                                         |
+| `memoryOrchestrationAdapter()`                         | Generic volatile orchestration adapter for tests and embedding.            |
+| `sqliteOrchestrationAdapter(client)`                   | Optional SQLite-backed orchestration adapter using an injected client.     |
+| `SequentialRunner`                                     | Single-worker runner with retries, recovery, heartbeats, and cancellation. |
+| `consoleLogger(write?)`                                | Status observer that prints transitions only.                              |
 
 The previous prototype's `createPipeline`/`createEngine` reference API remains exported for compatibility with old fixtures. New examples and features use `definePipeline` and optional `createContainer`. See the roadmap for a migration/deprecation policy before the first stable release.
 
@@ -449,6 +459,6 @@ Codex reads [AGENTS.md](AGENTS.md). Claude Code shares the same instructions thr
 
 ## Current scope
 
-Recomputio is designed for local, single-process workflows that benefit from typed definitions, persisted execution history, and incremental recomputation. Tasks run sequentially, and convenience runs in one binding are serialized. JSON storage is single-process, so use a database adapter when running multiple workers or when cross-process locking and crash recovery are required. Runtime validation checks presence and JSON compatibility, while persisted outputs follow the documented version contract. The library stores execution inputs and outputs, which may include sensitive data; apply appropriate access controls and retention policies. Planned capabilities, including database adapters, schema migrations, durable events, scheduling, and cross-flow dependencies, are tracked in [ROADMAP.md](ROADMAP.md).
+Recomputio is designed for local workflows that benefit from typed definitions, persisted execution history, and incremental recomputation. The fluent engine and the optional orchestration runner are sequential; convenience runs in one binding are serialized. JSON storage is single-process. The injected SQLite orchestration adapter supports durable task claims, retries, recovery, cancellation, progress, results, and events without replacing an embedding application's canonical database. Runtime validation checks presence and JSON compatibility, while persisted outputs follow the documented version contract. Apply appropriate access controls and retention policies to stored inputs, outputs, and events. Parallel workers, distributed scheduling, schema validation, and cross-flow dependencies remain planned capabilities tracked in [ROADMAP.md](ROADMAP.md).
 
 MIT license.
