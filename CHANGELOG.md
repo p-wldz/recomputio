@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- 4382b08: Add a generic optional orchestration adapter boundary with memory and injected-client SQLite implementations, bounded task retries, stale-task recovery, cooperative cancellation, heartbeats, and durable idempotent events/results.
+
 ## 0.4.0
 
 ### Minor Changes
