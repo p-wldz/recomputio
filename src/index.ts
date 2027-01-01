@@ -20,3 +20,20 @@ export type { Input, InputValues, ManagedFlow } from './fluent.js';
 export { createContainer } from './container.js';
 export type { StopOptions } from './runtime.js';
 export { consoleLogger } from './logger.js';
+export {
+  memoryOrchestrationAdapter,
+  sqliteOrchestrationAdapter,
+  SequentialRunner,
+} from './orchestration.js';
+export type {
+  CreateTaskInput,
+  DurableEvent,
+  OrchestrationAdapter,
+  OrchestrationJob,
+  OrchestrationTask,
+  OrchestrationTaskContext,
+  OrchestrationTaskStatus,
+  OrchestrationRunnerOptions,
+  SqliteClient,
+  TaskFailure,
+} from './orchestration.js';

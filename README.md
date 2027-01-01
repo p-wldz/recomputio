@@ -156,6 +156,28 @@ For the AI graph above, regenerating `Polish translation` reruns that translatio
 
 ## Persistence and history
 
+### Optional orchestration persistence
+
+Applications that already own canonical job and task state can use the generic
+orchestration boundary without handing that state to Recomputio. Exported
+`OrchestrationAdapter` implementations provide atomic task claims, durable
+status, heartbeats, progress, bounded retry, cancellation, stale-task recovery,
+status queries, results, and durable events. `memoryOrchestrationAdapter()` is
+useful for tests; `sqliteOrchestrationAdapter(client)` accepts an existing
+SQLite client and creates only its namespaced adapter tables. The client remains
+the source of truth; this persistence is an optional execution layer or cache,
+not a replacement for the client database.
+
+`SequentialRunner` claims one task at a time. A retryable failure is scheduled
+again only before `maxAttempts` is exhausted and only after `retryAfter`; a
+non-retryable or exhausted failure is permanent. Failure history and the last
+error remain queryable. Heartbeats let a later process recover stale running
+tasks, while queued cancellation is durable and running cancellation is
+cooperative through `AbortSignal`. Results and completion events are idempotent.
+Tasks may name completed task IDs in `dependsOn`; those prerequisites are
+enforced by atomic claiming. The runner waits for a due retry, and
+`runner.cancel()` stops its current cooperative execution loop.
+
 ```ts
 import { definePipeline, input, jsonStorage } from 'recomputio';
 
