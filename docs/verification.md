@@ -66,10 +66,13 @@ The new memory-adapter tests cover atomic duplicate-claim prevention, explicit
 retryability and bounded attempts, retry-after scheduling, durable failure
 history, stale recovery events, queued and running cooperative cancellation,
 dependency gating, job lifecycle status, a real in-memory SQLite database, and
-idempotent result/completion-event persistence. `npm.cmd run test:all`,
+idempotent result/completion-event persistence. The suite also covers dependency
+cycle rejection, atomic task-batch rollback, persisted progress, cancellation
+preserved through stale recovery, and a real child-process SQLite restart.
+`npm.cmd run test:all`,
 `npm.cmd run format:check`, `npm.cmd run lint`, and `npm.cmd run typecheck`
-passed. The injected-client SQLite adapter was typechecked but not exercised
-against a live SQLite driver because Recomputio intentionally has no bundled
-database dependency. `npm.cmd pack --dry-run` was attempted but the managed
-environment denied writes to the user npm cache and `.git/config`; no package
-was published.
+passed with 44 runtime tests. The injected-client SQLite adapter was exercised
+against Node.js's built-in SQLite driver; Recomputio still intentionally has no
+bundled database dependency. `npm.cmd run example:verbose`,
+`npm.cmd run example:persist`, `npm.cmd run example:resume`, and
+`npm.cmd run example -- all` also passed. No package was published.

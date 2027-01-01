@@ -154,6 +154,35 @@ test('dependency cycles are rejected without leaving partial tasks', async () =>
   assert.deepEqual(await adapter.listTasks(job.id), []);
 });
 
+test('memory task batches are atomic and failures are idempotent', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_memory_atomic' });
+  await assert.rejects(
+    adapter.createTasks(job.id, [
+      { id: 'task_atomic_valid', key: 'valid' },
+      { id: 'task_atomic_invalid', key: 'invalid', maxAttempts: 0 },
+    ]),
+    /maxAttempts/,
+  );
+  assert.deepEqual(await adapter.listTasks(job.id), []);
+
+  await adapter.createTasks(job.id, [{ id: 'task_failure_once', key: 'work' }]);
+  await adapter.claimNextRunnable();
+  const failure = {
+    attempt: 1,
+    message: 'same attempt',
+    retryable: false,
+    occurredAt: new Date().toISOString(),
+  };
+  await adapter.recordTaskFailure('task_failure_once', failure);
+  await adapter.recordTaskFailure('task_failure_once', failure);
+  assert.equal((await adapter.getTask('task_failure_once'))?.failureHistory.length, 1);
+  assert.equal(
+    (await adapter.listEvents(job.id)).filter((event) => event.type === 'task.failed').length,
+    1,
+  );
+});
+
 test('runner waits for retryAfter before executing a retry', async () => {
   const adapter = memoryOrchestrationAdapter();
   const job = await adapter.createJob({ id: 'job_retry_after_runner' });
@@ -211,6 +240,17 @@ test('stale running tasks recover and running cancellation reaches the executor'
   assert.equal((await adapter.getTask('task_running_cancel'))?.status, 'cancelled');
 });
 
+test('stale cancellation recovers as cancelled, not failed', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_stale_cancel' });
+  await adapter.createTasks(job.id, [{ id: 'task_stale_cancel', key: 'work' }]);
+  await adapter.claimNextRunnable(new Date('2020-01-01T00:00:00.000Z'));
+  await adapter.requestCancellation({ jobId: job.id, taskId: 'task_stale_cancel' });
+  const recovered = await adapter.recoverStaleRunningTasks(new Date('2020-01-02T00:00:00.000Z'));
+  assert.equal(recovered[0].status, 'cancelled');
+  assert.equal((await adapter.getJob(job.id))?.status, 'cancelled');
+});
+
 test('SQLite adapter persists state across adapter instances', async () => {
   const database = new DatabaseSync(':memory:');
   const client = sqliteClient(database);
@@ -241,6 +281,19 @@ test('SQLite task batches roll back when validation fails', async () => {
     /maxAttempts/,
   );
   assert.deepEqual(await adapter.listTasks(job.id), []);
+  database.close();
+});
+
+test('SQLite stale cancellation remains cancellation after recovery', async () => {
+  const database = new DatabaseSync(':memory:');
+  const adapter = sqliteOrchestrationAdapter(sqliteClient(database));
+  const job = await adapter.createJob({ id: 'job_sqlite_stale_cancel' });
+  await adapter.createTasks(job.id, [{ id: 'task_sqlite_stale_cancel', key: 'work' }]);
+  await adapter.claimNextRunnable(new Date('2020-01-01T00:00:00.000Z'));
+  await adapter.requestCancellation({ jobId: job.id, taskId: 'task_sqlite_stale_cancel' });
+  const recovered = await adapter.recoverStaleRunningTasks(new Date('2020-01-02T00:00:00.000Z'));
+  assert.equal(recovered[0].status, 'cancelled');
+  assert.equal((await adapter.getJob(job.id))?.status, 'cancelled');
   database.close();
 });
 

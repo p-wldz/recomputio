@@ -51,8 +51,9 @@ introduce a database dependency into the core or encode a client domain.
 `SequentialRunner` is intentionally single-worker. It atomically claims one
 runnable task, sends cooperative cancellation through an `AbortSignal`, and
 uses bounded `maxAttempts` plus `retryAfter`. A heartbeat older than the
-recovery threshold is recovered as retryable work when attempts remain, or as
-permanent failure otherwise. Completion writes are idempotent and durable
+recovery threshold is recovered as retryable work when attempts remain, as
+cancelled when cancellation was already requested, or as permanent failure
+otherwise. Completion and failure writes are idempotent, and durable
 events use stable IDs. Task dependencies are stored as IDs and checked during
 claiming; the runner waits until a future retry is due. Job status is derived
 from terminal task state. `runner.cancel()` is cooperative, and external

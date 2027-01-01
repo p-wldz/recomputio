@@ -203,38 +203,39 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
           }
         }
         const now = timestamp();
-        const result = inputs.map((input) => {
-          const maxAttempts = input.maxAttempts ?? 1;
-          validateAttempts(maxAttempts);
-          const value: OrchestrationTask = {
-            id: input.id ?? `task_${randomUUID()}`,
-            jobId,
-            key: input.key,
-            status: 'queued',
-            retryable: input.retryable ?? true,
-            maxAttempts,
-            dependsOn: [...(input.dependsOn ?? [])],
-            attempts: 0,
-            failureHistory: [],
-            cancellationRequested: false,
-            createdAt: now,
-            updatedAt: now,
-          };
-          if (tasks.has(value.id)) {
-            throw new Error(`Task already exists: ${value.id}`);
+        const result: OrchestrationTask[] = [];
+        try {
+          for (const input of inputs) {
+            const maxAttempts = input.maxAttempts ?? 1;
+            validateAttempts(maxAttempts);
+            const value: OrchestrationTask = {
+              id: input.id ?? `task_${randomUUID()}`,
+              jobId,
+              key: input.key,
+              status: 'queued',
+              retryable: input.retryable ?? true,
+              maxAttempts,
+              dependsOn: [...(input.dependsOn ?? [])],
+              attempts: 0,
+              failureHistory: [],
+              cancellationRequested: false,
+              createdAt: now,
+              updatedAt: now,
+            };
+            if (tasks.has(value.id) || result.some((taskValue) => taskValue.id === value.id)) {
+              throw new Error(`Task already exists: ${value.id}`);
+            }
+            tasks.set(value.id, clone(value));
+            result.push(value);
           }
-          tasks.set(value.id, clone(value));
-          return value;
-        });
-        const ids = new Set([...tasks.keys(), ...result.map((value) => value.id)]);
-        for (const value of result) {
-          for (const dependencyId of value.dependsOn) {
-            if (!ids.has(dependencyId)) {
-              throw new Error(`Unknown task dependency: ${dependencyId}`);
+          const ids = new Set([...tasks.keys(), ...result.map((value) => value.id)]);
+          for (const value of result) {
+            for (const dependencyId of value.dependsOn) {
+              if (!ids.has(dependencyId)) {
+                throw new Error(`Unknown task dependency: ${dependencyId}`);
+              }
             }
           }
-        }
-        try {
           validateDependencyGraph([...tasks.values(), ...result], jobId);
         } catch (error) {
           for (const value of result) tasks.delete(value.id);
@@ -293,7 +294,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
         value.progress = clone(progress);
         save(value);
         await persistEvent({
-          id: `progress:${id}:${timestamp()}`,
+          id: `progress:${id}:${randomUUID()}`,
           jobId: value.jobId,
           taskId: id,
           type: 'task.progress',
@@ -304,6 +305,11 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
     recordTaskFailure: (id, value) =>
       serialized(async () => {
         const taskValue = task(id);
+        if (
+          taskValue.failureHistory.some((failureValue) => failureValue.attempt === value.attempt)
+        ) {
+          return clone(taskValue);
+        }
         taskValue.lastError = clone(value);
         taskValue.failureHistory.push(clone(value));
         await persistEvent({
@@ -319,6 +325,7 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
       serialized(async () => {
         if (taskId) {
           const value = task(taskId);
+          if (value.jobId !== jobId) throw new Error(`Task not found: ${taskId}`);
           value.cancellationRequested = true;
           if (value.status === 'queued' || value.status === 'retrying') value.status = 'cancelled';
           save(value);
@@ -366,7 +373,11 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
           )
             continue;
           const canRetry = !value.cancellationRequested && value.attempts < value.maxAttempts;
-          value.status = canRetry && value.retryable ? 'retrying' : 'failed';
+          value.status = value.cancellationRequested
+            ? 'cancelled'
+            : canRetry && value.retryable
+              ? 'retrying'
+              : 'failed';
           value.heartbeatAt = undefined;
           const recovered = save(value);
           refreshJob(value.jobId);
@@ -537,6 +548,11 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
     },
     async createTasks(jobId, inputs) {
       await ready;
+      const job = await database.get<{ id: string }>(
+        'SELECT id FROM recomputio_jobs WHERE id = ?',
+        [jobId],
+      );
+      if (!job) throw new Error(`Job not found: ${jobId}`);
       const now = timestamp();
       const suppliedIds = new Set(inputs.map((input) => input.id).filter(Boolean));
       for (const input of inputs) {
@@ -661,7 +677,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       const value = await getTask(id);
       if (!value) throw new Error(`Task not found: ${id}`);
       await this.persistEvent({
-        id: `progress:${id}:${timestamp()}`,
+        id: `progress:${id}:${randomUUID()}`,
         jobId: value.jobId,
         taskId: id,
         type: 'task.progress',
@@ -670,6 +686,11 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
     },
     async recordTaskFailure(id, value) {
       await ready;
+      const existing = await getTask(id);
+      if (!existing) throw new Error(`Task not found: ${id}`);
+      if (existing.failureHistory.some((failureValue) => failureValue.attempt === value.attempt)) {
+        return existing;
+      }
       await database.run(
         "UPDATE recomputio_tasks SET last_error = ?, failure_history = json_insert(failure_history, '$[#]', json(?)), updated_at = ? WHERE id = ?",
         [json(value), json(value), timestamp(), id],
@@ -688,12 +709,22 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
     },
     async requestCancellation({ jobId, taskId }) {
       await ready;
-      if (taskId)
+      if (taskId) {
+        const task = await database.get<{ id: string }>(
+          'SELECT id FROM recomputio_tasks WHERE id = ? AND job_id = ?',
+          [taskId, jobId],
+        );
+        if (!task) throw new Error(`Task not found: ${taskId}`);
         await database.run(
           "UPDATE recomputio_tasks SET cancelled = 1, status = CASE WHEN status IN ('queued', 'retrying') THEN 'cancelled' ELSE status END, updated_at = ? WHERE id = ? AND job_id = ?",
           [timestamp(), taskId, jobId],
         );
-      else
+      } else {
+        const job = await database.get<{ id: string }>(
+          'SELECT id FROM recomputio_jobs WHERE id = ?',
+          [jobId],
+        );
+        if (!job) throw new Error(`Job not found: ${jobId}`);
         await database.transaction(async () => {
           await database.run(
             'UPDATE recomputio_jobs SET cancellation_requested = 1, updated_at = ? WHERE id = ?',
@@ -704,6 +735,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
             [timestamp(), jobId],
           );
         });
+      }
       await refreshJob(jobId);
       await this.persistEvent({
         id: `cancellation:${jobId}:${taskId ?? 'job'}`,
@@ -723,8 +755,9 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
         const result: OrchestrationTask[] = [];
         for (const row of rows) {
           const value = readTask(row)!;
-          const status =
-            !value.cancellationRequested && value.retryable && value.attempts < value.maxAttempts
+          const status = value.cancellationRequested
+            ? 'cancelled'
+            : value.retryable && value.attempts < value.maxAttempts
               ? 'retrying'
               : 'failed';
           await database.run(
