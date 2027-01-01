@@ -12,7 +12,7 @@ The canonical example is a multilingual news article: multiple source documents 
 
 Implemented in 0.2.0: immutable fluent builder, required/defaulted inputs without placeholders, dependency key autocomplete and selectors, custom synchronous output projection, standalone run and runDetailed, optional container with isolated lifecycle, business-keyed refresh, typed registry loading, memory/JSON persistence, execution/run/history lookup, fingerprinting and early cutoff, read-only planning, freshness checks, persisted task status and activities, local status subscriptions, persisted-startup run handles, flow/run status streams, HTTP/SSE demo, console status logger, cooperative cancellation, explicit-start leader simulation, eighteen runnable recipes and the multilingual playground.
 
-Current limitations: sequential task execution, serialized convenience runs per binding, single-writer JSON, unindexed lookups, no atomic cross-runtime business-key uniqueness, no validated historical schemas or automatic recovery, no distributed scheduling, typed domain event payloads, durable delivery, overrides or database drivers. The reference builder remains a compatibility export. Do not present proposals below as implemented.
+Current limitations: the fluent engine remains sequential and serialized per binding; the new generic orchestration runner is also intentionally single-worker. JSON is single-writer, fluent lookups are unindexed, and there is no atomic cross-runtime business-key uniqueness, validated historical schema layer, distributed scheduling, typed domain event payloads, or overrides. The orchestration boundary includes an injected-client SQLite adapter, but there is no bundled SQLite driver or full client integration. The reference builder remains a compatibility export. Do not present proposals below as implemented.
 
 ## How to use this roadmap
 
@@ -22,21 +22,21 @@ See `docs/specification.md` for detailed contracts, edge cases, scenarios and ex
 
 ## P0: establish a reliable local engine
 
-| ID      | Work item                                                      | Status                                                           | Depends on      |
-| ------- | -------------------------------------------------------------- | ---------------------------------------------------------------- | --------------- |
-| CORE-01 | Inferred public types and typed registry                       | Implemented baseline; extend tests                               | None            |
-| CORE-02 | Graph validation and stable identity                           | Implemented baseline; hardening remains                          | CORE-01         |
-| CORE-03 | Incremental execution and strict freshness                     | Implemented baseline; policy coverage remains                    | CORE-02         |
-| CORE-04 | Complete planning and regeneration policies                    | Partial: hypothetical inputs, scoped planning and work estimates | CORE-03         |
-| DATA-01 | Versioned persistent record format and validation              | Planned                                                          | CORE-02         |
-| DATA-02 | History, lineage, overrides and restoration                    | Partial                                                          | DATA-01         |
-| DATA-03 | Durable storage contract and indexed lookups                   | Planned                                                          | DATA-01         |
-| RUN-01  | Accurate live task status and run lifecycle                    | Partial: status, progress, local handles and streams             | CORE-03         |
-| RUN-02  | Parallel execution, cancellation and retry                     | Partial: cooperative cancellation                                | RUN-01, DATA-03 |
-| API-01  | Fluent public contract, standalone and custom output hardening | Partial: baseline implemented                                    | CORE-01         |
-| API-02  | Business-key identity and atomic upsert                        | Partial: per-binding lookup                                      | DATA-03         |
-| LIFE-01 | Container lifecycle and ownership                              | Partial: local runtime implemented                               | RUN-02          |
-| DX-01   | Runnable examples, simulations and strict checks               | Implemented baseline                                             | CORE-03         |
+| ID      | Work item                                                      | Status                                                                                                 | Depends on      |
+| ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------- |
+| CORE-01 | Inferred public types and typed registry                       | Implemented baseline; extend tests                                                                     | None            |
+| CORE-02 | Graph validation and stable identity                           | Implemented baseline; hardening remains                                                                | CORE-01         |
+| CORE-03 | Incremental execution and strict freshness                     | Implemented baseline; policy coverage remains                                                          | CORE-02         |
+| CORE-04 | Complete planning and regeneration policies                    | Partial: hypothetical inputs, scoped planning and work estimates                                       | CORE-03         |
+| DATA-01 | Versioned persistent record format and validation              | Planned                                                                                                | CORE-02         |
+| DATA-02 | History, lineage, overrides and restoration                    | Partial                                                                                                | DATA-01         |
+| DATA-03 | Durable storage contract and indexed lookups                   | Planned                                                                                                | DATA-01         |
+| RUN-01  | Accurate live task status and run lifecycle                    | Partial: status, progress, local handles and streams                                                   | CORE-03         |
+| RUN-02  | Parallel execution, cancellation and retry                     | Partial: bounded retry/recovery/cancellation in sequential adapter runner; parallelism remains planned | RUN-01, DATA-03 |
+| API-01  | Fluent public contract, standalone and custom output hardening | Partial: baseline implemented                                                                          | CORE-01         |
+| API-02  | Business-key identity and atomic upsert                        | Partial: per-binding lookup                                                                            | DATA-03         |
+| LIFE-01 | Container lifecycle and ownership                              | Partial: local runtime implemented                                                                     | RUN-02          |
+| DX-01   | Runnable examples, simulations and strict checks               | Implemented baseline                                                                                   | CORE-03         |
 
 ### API-01: fluent public contract and final projection
 

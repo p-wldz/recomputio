@@ -59,3 +59,16 @@ The multilingual playground asserted 8 initial calls, 0 unchanged, 2 for a chang
 The tracked lockfile is installed with npm ci. Local lint and formatting tools are available. Hosted Windows/Linux CI and npm ownership remain unverified; configure the owner-managed prerequisites in the release guide before publishing.
 
 The prototype remains sequential and local. Heavy features are explicitly scoped in ROADMAP.md. The legacy reference API remains for compatibility and regression fixtures; new code should use the fluent API. The example storage directory is versioned separately to avoid reusing old demonstration task IDs.
+
+## Optional orchestration adapter verification (2027-01-01)
+
+The new memory-adapter tests cover atomic duplicate-claim prevention, explicit
+retryability and bounded attempts, retry-after scheduling, durable failure
+history, stale recovery events, queued and running cooperative cancellation,
+and idempotent result/completion-event persistence. `npm.cmd run test:all`,
+`npm.cmd run format:check`, `npm.cmd run lint`, and `npm.cmd run typecheck`
+passed. The injected-client SQLite adapter was typechecked but not exercised
+against a live SQLite driver because Recomputio intentionally has no bundled
+database dependency. `npm.cmd pack --dry-run` was attempted but the managed
+environment denied writes to the user npm cache and `.git/config`; no package
+was published.

@@ -40,6 +40,21 @@ The runtime tracks admitted operations, each with an AbortController. Standalone
 
 ## Persistence
 
+The optional orchestration adapter boundary is separate from the aggregate
+flow storage above. `OrchestrationAdapter` owns generic jobs, claimed tasks,
+heartbeats, retry metadata, cancellation state, task results and durable
+events, while an embedding application may keep its own database as canonical
+state. The core runner depends only on this interface. The supplied SQLite
+adapter receives an existing client and creates namespaced tables; it does not
+introduce a database dependency into the core or encode a client domain.
+
+`SequentialRunner` is intentionally single-worker. It atomically claims one
+runnable task, sends cooperative cancellation through an `AbortSignal`, and
+uses bounded `maxAttempts` plus `retryAfter`. A heartbeat older than the
+recovery threshold is recovered as retryable work when attempts remain, or as
+permanent failure otherwise. Completion writes are idempotent and durable
+events use stable IDs, but external provider calls are not exactly-once.
+
 Adapters return detached records and compare expected revisions on save. The prototype stores one aggregate per flow, including run/task snapshots and execution history. JSON uses temporary files and rename, with a queue per adapter instance; it is not a multi-process or crash-durable database. Business-key lookup and historical lookup currently scan records. Future drivers require indexed lookup, atomic unique claims, explicit format upgrades and transactional append/current-pointer commits. History is immutable during normal execution; retention/deletion policies remain open.
 
 ## Observability and security
