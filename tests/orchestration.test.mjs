@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
 import test from 'node:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 import { DatabaseSync } from 'node:sqlite';
 
@@ -136,6 +141,19 @@ test('retryAfter prevents early claims and dependencies gate runnable work', asy
   assert.equal((await adapter.claimNextRunnable(new Date(Date.now() + 100)))?.id, 'task_second');
 });
 
+test('dependency cycles are rejected without leaving partial tasks', async () => {
+  const adapter = memoryOrchestrationAdapter();
+  const job = await adapter.createJob({ id: 'job_cycle' });
+  await assert.rejects(
+    adapter.createTasks(job.id, [
+      { id: 'task_cycle_a', key: 'a', dependsOn: ['task_cycle_b'] },
+      { id: 'task_cycle_b', key: 'b', dependsOn: ['task_cycle_a'] },
+    ]),
+    /dependency cycle/,
+  );
+  assert.deepEqual(await adapter.listTasks(job.id), []);
+});
+
 test('runner waits for retryAfter before executing a retry', async () => {
   const adapter = memoryOrchestrationAdapter();
   const job = await adapter.createJob({ id: 'job_retry_after_runner' });
@@ -209,6 +227,75 @@ test('SQLite adapter persists state across adapter instances', async () => {
   assert.equal((await restarted.getJob(job.id))?.status, 'completed');
   assert.equal((await restarted.getTask('task_sqlite'))?.result.ok, true);
   database.close();
+});
+
+test('SQLite task batches roll back when validation fails', async () => {
+  const database = new DatabaseSync(':memory:');
+  const adapter = sqliteOrchestrationAdapter(sqliteClient(database));
+  const job = await adapter.createJob({ id: 'job_sqlite_rollback' });
+  await assert.rejects(
+    adapter.createTasks(job.id, [
+      { id: 'task_valid_then_invalid', key: 'valid' },
+      { id: 'task_invalid', key: 'invalid', maxAttempts: 0 },
+    ]),
+    /maxAttempts/,
+  );
+  assert.deepEqual(await adapter.listTasks(job.id), []);
+  database.close();
+});
+
+test('SQLite state survives a real process restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'recomputio-'));
+  const filename = join(directory, 'orchestration.sqlite');
+  const database = new DatabaseSync(filename);
+  const client = sqliteClient(database);
+  const adapter = sqliteOrchestrationAdapter(client);
+  const job = await adapter.createJob({ id: 'job_process_restart' });
+  await adapter.createTasks(job.id, [{ id: 'task_process_restart', key: 'work', maxAttempts: 2 }]);
+  await adapter.claimNextRunnable(new Date('2020-01-01T00:00:00.000Z'));
+  database.close();
+
+  const childSource = `
+    import { DatabaseSync } from 'node:sqlite';
+    import { sqliteOrchestrationAdapter } from ${JSON.stringify(pathToFileURL(join(process.cwd(), 'dist/index.js')).href)};
+    const database = new DatabaseSync(process.env.RECOMPUTIO_TEST_DB);
+    const client = {
+      async exec(sql) { database.exec(sql); },
+      async run(sql, parameters = []) { database.prepare(sql).run(...parameters); },
+      async get(sql, parameters = []) { return database.prepare(sql).get(...parameters); },
+      async all(sql, parameters = []) { return database.prepare(sql).all(...parameters); },
+      async transaction(operation) {
+        database.exec('BEGIN');
+        try { const result = await operation(); database.exec('COMMIT'); return result; }
+        catch (error) { database.exec('ROLLBACK'); throw error; }
+      },
+    };
+    const recovered = await sqliteOrchestrationAdapter(client).recoverStaleRunningTasks(new Date('2020-01-02T00:00:00.000Z'));
+    console.log(recovered[0].status);
+    database.close();
+  `;
+  try {
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', childSource], {
+      env: { ...process.env, RECOMPUTIO_TEST_DB: filename },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    const exitCode = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    assert.equal(exitCode, 0, stderr);
+    assert.match(stdout, /retrying/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('runner.cancel cooperatively stops the active task', async () => {

@@ -32,6 +32,7 @@ export interface OrchestrationTask {
   lastError?: TaskFailure | undefined;
   failureHistory: TaskFailure[];
   heartbeatAt?: string | undefined;
+  progress?: unknown | undefined;
   cancellationRequested: boolean;
   result?: unknown | undefined;
   createdAt: string;
@@ -86,6 +87,23 @@ function validateAttempts(maxAttempts: number) {
   if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error('maxAttempts must be a positive integer');
   }
+}
+
+function validateDependencyGraph(tasks: readonly OrchestrationTask[], jobId: string) {
+  const graph = new Map(
+    tasks.filter((task) => task.jobId === jobId).map((task) => [task.id, task.dependsOn]),
+  );
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string) => {
+    if (visited.has(id)) return;
+    if (visiting.has(id)) throw new Error(`Task dependency cycle includes: ${id}`);
+    visiting.add(id);
+    for (const dependency of graph.get(id) ?? []) visit(dependency);
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const id of graph.keys()) visit(id);
 }
 
 function failure(error: unknown, attempt: number): TaskFailure {
@@ -216,6 +234,12 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
             }
           }
         }
+        try {
+          validateDependencyGraph([...tasks.values(), ...result], jobId);
+        } catch (error) {
+          for (const value of result) tasks.delete(value.id);
+          throw error;
+        }
         return clone(result);
       }),
     claimNextRunnable: (now = new Date()) =>
@@ -266,6 +290,8 @@ export function memoryOrchestrationAdapter(): OrchestrationAdapter {
     recordTaskProgress: async (id, progress) => {
       await serialized(async () => {
         const value = task(id);
+        value.progress = clone(progress);
+        save(value);
         await persistEvent({
           id: `progress:${id}:${timestamp()}`,
           jobId: value.jobId,
@@ -418,6 +444,10 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       lastError: row.last_error ? parse<TaskFailure>(String(row.last_error)) : undefined,
       failureHistory: parse<TaskFailure[]>(String(row.failure_history)),
       heartbeatAt: row.heartbeat_at as string | undefined,
+      progress:
+        row.progress === null || row.progress === undefined
+          ? undefined
+          : parse(String(row.progress)),
       cancellationRequested: Boolean(row.cancelled),
       result:
         row.result === null || row.result === undefined ? undefined : parse(String(row.result)),
@@ -428,7 +458,7 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
   const ready = (async () => {
     await database.exec(`
     CREATE TABLE IF NOT EXISTS recomputio_jobs (id TEXT PRIMARY KEY, status TEXT NOT NULL, cancellation_requested INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS recomputio_tasks (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES recomputio_jobs(id), task_key TEXT NOT NULL, status TEXT NOT NULL, retryable INTEGER NOT NULL, max_attempts INTEGER NOT NULL, attempts INTEGER NOT NULL, depends_on TEXT NOT NULL, retry_after TEXT, last_error TEXT, failure_history TEXT NOT NULL, heartbeat_at TEXT, cancelled INTEGER NOT NULL, result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS recomputio_tasks (id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES recomputio_jobs(id), task_key TEXT NOT NULL, status TEXT NOT NULL, retryable INTEGER NOT NULL, max_attempts INTEGER NOT NULL, attempts INTEGER NOT NULL, depends_on TEXT NOT NULL, retry_after TEXT, last_error TEXT, failure_history TEXT NOT NULL, heartbeat_at TEXT, progress TEXT, cancelled INTEGER NOT NULL, result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS recomputio_tasks_runnable ON recomputio_tasks(status, retry_after);
     CREATE TABLE IF NOT EXISTS recomputio_events (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, task_id TEXT, type TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
     `);
@@ -443,6 +473,9 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
       await database.run(
         "ALTER TABLE recomputio_tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'",
       );
+    }
+    if (!names.has('progress')) {
+      await database.run('ALTER TABLE recomputio_tasks ADD COLUMN progress TEXT');
     }
   })();
   const getTask = async (id: string) => (
@@ -505,7 +538,6 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
     async createTasks(jobId, inputs) {
       await ready;
       const now = timestamp();
-      const result: OrchestrationTask[] = [];
       const suppliedIds = new Set(inputs.map((input) => input.id).filter(Boolean));
       for (const input of inputs) {
         for (const dependencyId of input.dependsOn ?? []) {
@@ -517,47 +549,59 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
           if (!dependency) throw new Error(`Unknown task dependency: ${dependencyId}`);
         }
       }
-      for (const input of inputs) {
-        const max = input.maxAttempts ?? 1;
-        validateAttempts(max);
-        const value: OrchestrationTask = {
-          id: input.id ?? `task_${randomUUID()}`,
-          jobId,
-          key: input.key,
-          status: 'queued',
-          retryable: input.retryable ?? true,
-          maxAttempts: max,
-          dependsOn: [...(input.dependsOn ?? [])],
-          attempts: 0,
-          failureHistory: [],
-          cancellationRequested: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await database.run(
-          'INSERT INTO recomputio_tasks (id, job_id, task_key, status, retryable, max_attempts, attempts, depends_on, retry_after, last_error, failure_history, heartbeat_at, cancelled, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            value.id,
+      return database.transaction(async () => {
+        const result: OrchestrationTask[] = [];
+        for (const input of inputs) {
+          const max = input.maxAttempts ?? 1;
+          validateAttempts(max);
+          const value: OrchestrationTask = {
+            id: input.id ?? `task_${randomUUID()}`,
             jobId,
-            value.key,
-            value.status,
-            value.retryable ? 1 : 0,
-            max,
-            0,
-            json(value.dependsOn),
-            null,
-            null,
-            json([]),
-            null,
-            0,
-            null,
-            now,
-            now,
-          ],
+            key: input.key,
+            status: 'queued',
+            retryable: input.retryable ?? true,
+            maxAttempts: max,
+            dependsOn: [...(input.dependsOn ?? [])],
+            attempts: 0,
+            failureHistory: [],
+            cancellationRequested: false,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await database.run(
+            'INSERT INTO recomputio_tasks (id, job_id, task_key, status, retryable, max_attempts, attempts, depends_on, retry_after, last_error, failure_history, heartbeat_at, progress, cancelled, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              value.id,
+              jobId,
+              value.key,
+              value.status,
+              value.retryable ? 1 : 0,
+              max,
+              0,
+              json(value.dependsOn),
+              null,
+              null,
+              json([]),
+              null,
+              null,
+              0,
+              null,
+              now,
+              now,
+            ],
+          );
+          result.push(value);
+        }
+        const rows = await database.all<Record<string, unknown>>(
+          'SELECT * FROM recomputio_tasks WHERE job_id = ?',
+          [jobId],
         );
-        result.push(value);
-      }
-      return result;
+        validateDependencyGraph(
+          rows.map((row) => readTask(row)!),
+          jobId,
+        );
+        return result;
+      });
     },
     async claimNextRunnable(at = new Date()) {
       await ready;
@@ -609,6 +653,11 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
     },
     async recordTaskProgress(id, progress) {
       await ready;
+      await database.run('UPDATE recomputio_tasks SET progress = ?, updated_at = ? WHERE id = ?', [
+        json(progress),
+        timestamp(),
+        id,
+      ]);
       const value = await getTask(id);
       if (!value) throw new Error(`Task not found: ${id}`);
       await this.persistEvent({
@@ -666,32 +715,34 @@ export function sqliteOrchestrationAdapter(database: SqliteClient): Orchestratio
     },
     async recoverStaleRunningTasks(olderThan) {
       await ready;
-      const rows = await database.all<Record<string, unknown>>(
-        "SELECT * FROM recomputio_tasks WHERE status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at < ?",
-        [timestamp(olderThan)],
-      );
-      const result: OrchestrationTask[] = [];
-      for (const row of rows) {
-        const value = readTask(row)!;
-        const status =
-          !value.cancellationRequested && value.retryable && value.attempts < value.maxAttempts
-            ? 'retrying'
-            : 'failed';
-        await database.run(
-          'UPDATE recomputio_tasks SET status = ?, heartbeat_at = NULL, updated_at = ? WHERE id = ?',
-          [status, timestamp(), value.id],
+      return database.transaction(async () => {
+        const rows = await database.all<Record<string, unknown>>(
+          "SELECT * FROM recomputio_tasks WHERE status = 'running' AND heartbeat_at IS NOT NULL AND heartbeat_at < ?",
+          [timestamp(olderThan)],
         );
-        result.push((await getTask(value.id))!);
-        await refreshJob(value.jobId);
-        await this.persistEvent({
-          id: eventId('recovery', value.id, value.attempts),
-          jobId: value.jobId,
-          taskId: value.id,
-          type: 'task.recovered',
-          payload: { status, attempt: value.attempts },
-        });
-      }
-      return result;
+        const result: OrchestrationTask[] = [];
+        for (const row of rows) {
+          const value = readTask(row)!;
+          const status =
+            !value.cancellationRequested && value.retryable && value.attempts < value.maxAttempts
+              ? 'retrying'
+              : 'failed';
+          await database.run(
+            'UPDATE recomputio_tasks SET status = ?, heartbeat_at = NULL, updated_at = ? WHERE id = ?',
+            [status, timestamp(), value.id],
+          );
+          result.push((await getTask(value.id))!);
+          await refreshJob(value.jobId);
+          await this.persistEvent({
+            id: eventId('recovery', value.id, value.attempts),
+            jobId: value.jobId,
+            taskId: value.id,
+            type: 'task.recovered',
+            payload: { status, attempt: value.attempts },
+          });
+        }
+        return result;
+      });
     },
     async getJob(id) {
       await ready;
